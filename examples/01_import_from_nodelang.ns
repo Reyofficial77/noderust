@@ -1,4 +1,6 @@
 // Import a 3D model directly from NodeLang (Python) into Node Rust (.nodest)
+// Step 1 (wajib setelah menambah/mengubah import): node import examples/01_import_from_nodelang.ns
+// Step 2: node-rust run examples/01_import_from_nodelang.ns
 import "../../node-lang/examples/cube.node" from node to "out/kotak.nodest"
 
 create kotak_emas = kotak:

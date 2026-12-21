@@ -1,12 +1,15 @@
 mod studio;
 
-use node_script::run_file;
+use node_script::{run_file, run_file_imports};
 use nodest_format::{
     convert_asset, detect_nodelang_dir, export_document, find_python_bin, NodestDocument,
 };
 use std::path::{Path, PathBuf};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+const WRAPPER_MARKER_START: &str = "# >>> nodelang smart wrapper >>>";
+const WRAPPER_MARKER_END: &str = "# <<< nodelang smart wrapper <<<";
 
 fn print_help() {
     println!(
@@ -15,12 +18,17 @@ Powered by Node Script (.ns) and native .nodest asset format.
 
 USAGE:
     node-rust run <script.ns>
+    node-rust import <script.ns>                       (or: node import <script.ns>)
     node-rust import <file> from <format> to <output.nodest>
     node-rust inspect <file.nodest>
     node-rust export <input.nodest> <output.glb|gltf|obj|stl|ply|off>
     node-rust animate <input.nodest> --clip <name> --time <sec> --out <frame.obj>
     node-rust studio [--host 127.0.0.1] [--port 7070] [--dir <workspace>]
     node-rust src [--config <servers.json>]
+    node-rust src-cli [--config <servers.json>] [--once]
+    node-rust setup
+    node-rust install-shell [--shell auto|bash|zsh|fish|powershell|pwsh]
+    node-rust shell-hook <bash|zsh|fish|powershell|pwsh>
     node-rust doctor
     node-rust --version
 
@@ -48,6 +56,10 @@ fn main() {
         "animate" => cmd_animate(&args[1..]),
         "studio" => cmd_studio(&args[1..]),
         "src" => cmd_src(&args[1..]),
+        "src-cli" => cmd_src_cli(&args[1..]),
+        "setup" => cmd_setup(),
+        "shell-hook" => cmd_shell_hook(&args[1..]),
+        "install-shell" => cmd_install_shell(&args[1..]),
         "doctor" => cmd_doctor(),
         other => {
             // Shorthand: `node-rust my_scene.ns`
@@ -84,24 +96,51 @@ fn cmd_run(args: &[String]) -> Result<(), String> {
 }
 
 fn cmd_import(args: &[String]) -> Result<(), String> {
-    // Supports: `node-rust import kotak.obj from obj to kotak.nodest`
-    if args.len() < 5 || args[1] != "from" || args[3] != "to" {
-        return Err("Usage: node-rust import <file> from <format> to <output.nodest>".to_string());
+    // Direct conversion: `node-rust import kotak.obj from obj to kotak.nodest`
+    if args.len() >= 5 && args[1] == "from" && args[3] == "to" {
+        let src = Path::new(&args[0]);
+        let from_fmt = &args[2];
+        let target = Path::new(&args[4]);
+        let doc = convert_asset(src, from_fmt, target)?;
+        println!(
+            "Imported '{}' ({}) -> '{}' ({} parts, {} verts, {} faces)",
+            src.display(),
+            from_fmt,
+            target.display(),
+            doc.meshes.len(),
+            doc.total_vertices(),
+            doc.total_faces()
+        );
+        return Ok(());
     }
-    let src = Path::new(&args[0]);
-    let from_fmt = &args[2];
-    let target = Path::new(&args[4]);
-    let doc = convert_asset(src, from_fmt, target)?;
-    println!(
-        "Imported '{}' ({}) -> '{}' ({} parts, {} verts, {} faces)",
-        src.display(),
-        from_fmt,
-        target.display(),
-        doc.meshes.len(),
-        doc.total_vertices(),
-        doc.total_faces()
-    );
-    Ok(())
+
+    // Script import runner: `node import scene.ns` / `node-rust import scene.ns`
+    if args.len() == 1 {
+        let script = Path::new(&args[0]);
+        let reports = run_file_imports(script)?;
+        if reports.is_empty() {
+            println!("No import statements found in '{}'.", script.display());
+            return Ok(());
+        }
+        for r in &reports {
+            println!(
+                "Imported '{}' ({}) -> '{}' ({} parts, {} verts, {} faces)",
+                r.source,
+                r.from_format,
+                r.target.display(),
+                r.parts,
+                r.vertices,
+                r.faces
+            );
+        }
+        println!("Import complete: {} asset(s) ready.", reports.len());
+        return Ok(());
+    }
+
+    Err(
+        "Usage: node import <script.ns>  OR  node-rust import <file> from <format> to <output.nodest>"
+            .to_string(),
+    )
 }
 
 fn cmd_inspect(args: &[String]) -> Result<(), String> {
@@ -233,10 +272,282 @@ fn cmd_animate(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
+#[derive(Debug, Clone)]
+struct UserConfig {
+    host: String,
+    port: u16,
+    default_export_format: String,
+    workspace: String,
+}
+
+impl Default for UserConfig {
+    fn default() -> Self {
+        Self {
+            host: "127.0.0.1".to_string(),
+            port: 7070,
+            default_export_format: "nodest".to_string(),
+            workspace: String::new(),
+        }
+    }
+}
+
+fn noderust_home() -> PathBuf {
+    if let Some(custom) = std::env::var_os("NODERUST_HOME") {
+        if !custom.is_empty() {
+            return PathBuf::from(custom);
+        }
+    }
+    std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("."))
+        .join(".noderust")
+}
+
+fn load_user_config() -> UserConfig {
+    let mut cfg = UserConfig::default();
+    let path = noderust_home().join("config.json");
+    let Ok(raw) = std::fs::read_to_string(&path) else {
+        return cfg;
+    };
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(&raw) else {
+        return cfg;
+    };
+    if let Some(h) = v["host"].as_str().map(str::trim).filter(|s| !s.is_empty()) {
+        cfg.host = h.to_string();
+    }
+    if let Some(p) = v["port"].as_u64() {
+        if (1..=65535).contains(&p) {
+            cfg.port = p as u16;
+        }
+    }
+    if let Some(f) = v["default_export_format"]
+        .as_str()
+        .map(|s| s.trim().trim_start_matches('.').to_ascii_lowercase())
+        .filter(|s| !s.is_empty())
+    {
+        cfg.default_export_format = f;
+    }
+    if let Some(w) = v["workspace"].as_str() {
+        cfg.workspace = w.trim().to_string();
+    }
+    cfg
+}
+
+fn save_user_config(cfg: &UserConfig) -> Result<(PathBuf, PathBuf), String> {
+    let home = noderust_home();
+    std::fs::create_dir_all(&home)
+        .map_err(|e| format!("Failed to create '{}': {e}", home.display()))?;
+    let cfg_path = home.join("config.json");
+    let payload = serde_json::json!({
+        "host": cfg.host,
+        "port": cfg.port,
+        "default_export_format": cfg.default_export_format,
+        "workspace": cfg.workspace,
+    });
+    let text = serde_json::to_string_pretty(&payload)
+        .map_err(|e| format!("Failed to serialize config: {e}"))?;
+    std::fs::write(&cfg_path, format!("{text}\n"))
+        .map_err(|e| format!("Failed to write '{}': {e}", cfg_path.display()))?;
+
+    let srv_path = home.join("servers.json");
+    let mut srv_doc = if srv_path.is_file() {
+        std::fs::read_to_string(&srv_path)
+            .ok()
+            .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
+            .filter(|v| v["servers"].is_array())
+            .unwrap_or_else(|| serde_json::json!({ "version": 2, "servers": [] }))
+    } else {
+        serde_json::json!({ "version": 2, "servers": [] })
+    };
+    let ws_fallback = if cfg.workspace.is_empty() {
+        std::env::current_dir()
+            .unwrap_or_else(|_| PathBuf::from("."))
+            .display()
+            .to_string()
+    } else {
+        cfg.workspace.clone()
+    };
+    let mut updated = false;
+    if let Some(arr) = srv_doc["servers"].as_array_mut() {
+        for item in arr.iter_mut() {
+            let is_def = item["is_default"].as_bool().unwrap_or(false);
+            let is_nr = item["server_type"].as_str() == Some("noderust");
+            if is_def || is_nr {
+                item["host"] = serde_json::json!(cfg.host);
+                item["port"] = serde_json::json!(cfg.port);
+                if !cfg.workspace.is_empty() {
+                    item["workspace"] = serde_json::json!(cfg.workspace);
+                }
+                item["is_default"] = serde_json::json!(true);
+                updated = true;
+                break;
+            }
+        }
+        if !updated {
+            arr.insert(
+                0,
+                serde_json::json!({
+                    "id": "default",
+                    "name": "Node Rust",
+                    "host": cfg.host,
+                    "port": cfg.port,
+                    "workspace": ws_fallback,
+                    "is_default": true,
+                    "server_type": "noderust",
+                    "start_command": "",
+                    "logo_path": "",
+                }),
+            );
+        }
+    }
+    srv_doc["version"] = serde_json::json!(2);
+    let srv_text = serde_json::to_string_pretty(&srv_doc)
+        .map_err(|e| format!("Failed to serialize servers.json: {e}"))?;
+    std::fs::write(&srv_path, format!("{srv_text}\n"))
+        .map_err(|e| format!("Failed to write '{}': {e}", srv_path.display()))?;
+
+    Ok((cfg_path, srv_path))
+}
+
+fn prompt_line(label: &str) -> Result<String, String> {
+    use std::io::Write;
+    print!("{label}");
+    let _ = std::io::stdout().flush();
+    let mut buf = String::new();
+    std::io::stdin()
+        .read_line(&mut buf)
+        .map_err(|e| format!("Failed to read input: {e}"))?;
+    Ok(buf.trim().to_string())
+}
+
+fn cmd_setup() -> Result<(), String> {
+    let mut cfg = load_user_config();
+    println!("=== Node Rust Interactive Configuration ===");
+    println!("Tekan Enter untuk menggunakan nilai default.\n");
+
+    loop {
+        let raw = prompt_line(&format!("Studio Port [{}]: ", cfg.port))?;
+        if raw.is_empty() {
+            break;
+        }
+        if let Ok(p) = raw.parse::<u16>() {
+            if p >= 1 {
+                cfg.port = p;
+                break;
+            }
+        }
+        println!("  Port tidak valid. Masukkan angka 1 - 65535.");
+    }
+
+    let raw_host = prompt_line(&format!("Bind Host [{}]: ", cfg.host))?;
+    if !raw_host.is_empty() {
+        cfg.host = raw_host;
+    }
+
+    let raw_fmt = prompt_line(&format!(
+        "Default export format [{}]: ",
+        cfg.default_export_format
+    ))?;
+    if !raw_fmt.is_empty() {
+        cfg.default_export_format = raw_fmt.trim_start_matches('.').to_ascii_lowercase();
+    }
+
+    let ws_label = if cfg.workspace.is_empty() {
+        "folder aktif saat dijalankan"
+    } else {
+        &cfg.workspace
+    };
+    let raw_ws = prompt_line(&format!("Default workspace directory [{ws_label}]: "))?;
+    if !raw_ws.is_empty() {
+        cfg.workspace = raw_ws;
+    }
+
+    let (cfg_path, srv_path) = save_user_config(&cfg)?;
+    let hook_ans = prompt_line("Install smart `node` shell wrapper sekarang? [Y/n]: ")?;
+    let install_hook = hook_ans.is_empty()
+        || matches!(
+            hook_ans.to_ascii_lowercase().as_str(),
+            "y" | "yes" | "ya" | "1" | "true"
+        );
+    if install_hook {
+        let _ = cmd_install_shell(&[]);
+    }
+    println!("\nKonfigurasi tersimpan: {}", cfg_path.display());
+    println!(
+        "Default server SRC   : {} (http://{}:{})",
+        srv_path.display(),
+        cfg.host,
+        cfg.port
+    );
+    Ok(())
+}
+
+fn cmd_src_cli(args: &[String]) -> Result<(), String> {
+    let mut cfg_path = noderust_home().join("servers.json");
+    let mut once = false;
+    let mut i = 0usize;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--config" if i + 1 < args.len() => {
+                cfg_path = PathBuf::from(&args[i + 1]);
+                i += 2;
+            }
+            "--once" => {
+                once = true;
+                i += 1;
+            }
+            other => return Err(format!("Unknown src-cli option '{other}'")),
+        }
+    }
+
+    if !cfg_path.is_file() {
+        let cfg = load_user_config();
+        let _ = save_user_config(&cfg);
+    }
+
+    let mut pass_args = vec!["src-cli".to_string(), "--config".to_string(), cfg_path.display().to_string()];
+    if once {
+        pass_args.push("--once".to_string());
+    }
+
+    // Prefer sibling NodeLang Python src-cli TUI when available
+    if let (Some(py), Some(nl_dir)) = (find_python_bin(), detect_nodelang_dir(None)) {
+        let mut cmd = std::process::Command::new(&py);
+        cmd.arg("-m").arg("nodelang").args(&pass_args).env("PYTHONPATH", &nl_dir);
+        let status = cmd
+            .status()
+            .map_err(|e| format!("Failed to launch src-cli via Python: {e}"))?;
+        if !status.success() {
+            return Err(format!("src-cli exited with status {status}"));
+        }
+        return Ok(());
+    }
+
+    // Fallback to global `nodelang` binary on PATH
+    if let Ok(status) = std::process::Command::new("nodelang").args(&pass_args).status() {
+        if status.success() {
+            return Ok(());
+        }
+    }
+
+    // Pure-Rust minimal status fallback when NodeLang Python is not installed
+    let cfg = load_user_config();
+    println!("Node Rust SRC-CLI (config: {})", cfg_path.display());
+    println!("  Default Node Rust Studio : http://{}:{}", cfg.host, cfg.port);
+    println!("  Install @nodelang/cli for the full arrow-key TUI (`npm install -g @nodelang/cli`).");
+    Ok(())
+}
+
 fn cmd_studio(args: &[String]) -> Result<(), String> {
-    let mut host = "127.0.0.1".to_string();
-    let mut port: u16 = 7070;
-    let mut dir = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+    let user_cfg = load_user_config();
+    let mut host = user_cfg.host;
+    let mut port: u16 = user_cfg.port;
+    let mut dir = if !user_cfg.workspace.is_empty() && Path::new(&user_cfg.workspace).is_dir() {
+        PathBuf::from(user_cfg.workspace)
+    } else {
+        std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))
+    };
     let mut i = 0usize;
     while i < args.len() {
         match args[i].as_str() {
@@ -295,6 +606,296 @@ fn cmd_src(args: &[String]) -> Result<(), String> {
     cmd.spawn()
         .map_err(|e| format!("Failed to launch '{}': {e}", src_bin.display()))?;
     println!("Launched Node Rust SRC: {}", src_bin.display());
+    Ok(())
+}
+
+fn render_shell_hook(shell: &str) -> Result<String, String> {
+    match shell.to_ascii_lowercase().as_str() {
+        "bash" | "zsh" => Ok(format!(
+            r#"{WRAPPER_MARKER_START}
+node() {{
+  case "${{1:-}}" in
+    *.node|*.NODE)
+      command nodelang "$@"
+      return $?
+      ;;
+    *.ns|*.NS)
+      command node-rust run "$@"
+      return $?
+      ;;
+    migrate)
+      command nodelang "$@"
+      return $?
+      ;;
+    import)
+      command node-rust "$@"
+      return $?
+      ;;
+    server)
+      case "${{2:-}}" in
+        start|stop|restart|status)
+          command nodelang "$@"
+          return $?
+          ;;
+      esac
+      ;;
+    src|src-cli|setup)
+      command nodelang "$@"
+      return $?
+      ;;
+    run|tokens|ast)
+      case "${{2:-}}" in
+        *.node|*.NODE)
+          command nodelang "$@"
+          return $?
+          ;;
+        *.ns|*.NS)
+          command node-rust "$@"
+          return $?
+          ;;
+      esac
+      ;;
+  esac
+  command node "$@"
+}}
+{WRAPPER_MARKER_END}"#
+        )),
+        "fish" => Ok(format!(
+            r#"{WRAPPER_MARKER_START}
+function node --wraps=node
+    if test (count $argv) -ge 1; and string match -qi '*.node' -- $argv[1]
+        command nodelang $argv
+        return $status
+    else if test (count $argv) -ge 1; and string match -qi '*.ns' -- $argv[1]
+        command node-rust run $argv
+        return $status
+    else if test (count $argv) -ge 1; and test "$argv[1]" = "migrate"
+        command nodelang $argv
+        return $status
+    else if test (count $argv) -ge 1; and test "$argv[1]" = "import"
+        command node-rust $argv
+        return $status
+    else if test (count $argv) -ge 2; and test "$argv[1]" = "server"; and contains -- $argv[2] start stop restart status
+        command nodelang $argv
+        return $status
+    else if test (count $argv) -ge 1; and contains -- $argv[1] src src-cli setup
+        command nodelang $argv
+        return $status
+    else if test (count $argv) -ge 2; and contains -- $argv[1] run tokens ast; and string match -qi '*.node' -- $argv[2]
+        command nodelang $argv
+        return $status
+    else if test (count $argv) -ge 2; and test "$argv[1]" = "run"; and string match -qi '*.ns' -- $argv[2]
+        command node-rust $argv
+        return $status
+    end
+    command node $argv
+end
+{WRAPPER_MARKER_END}"#
+        )),
+        "powershell" | "pwsh" => Ok(format!(
+            r#"{WRAPPER_MARKER_START}
+function node {{
+    if ($args.Count -ge 1 -and ($args[0] -is [string])) {{
+        $first = $args[0].ToLower()
+        if ($first.EndsWith('.node')) {{
+            & nodelang @args
+            return
+        }}
+        if ($first.EndsWith('.ns')) {{
+            & node-rust run @args
+            return
+        }}
+        if ($first -in @('migrate', 'src', 'src-cli', 'setup')) {{
+            & nodelang @args
+            return
+        }}
+        if ($first -eq 'import') {{
+            & node-rust @args
+            return
+        }}
+        if ($args.Count -ge 2 -and $first -eq 'server' -and ($args[1] -in @('start', 'stop', 'restart', 'status'))) {{
+            & nodelang @args
+            return
+        }}
+        if ($args.Count -ge 2 -and ($first -in @('run', 'tokens', 'ast')) -and ($args[1] -is [string]) -and $args[1].ToLower().EndsWith('.node')) {{
+            & nodelang @args
+            return
+        }}
+        if ($args.Count -ge 2 -and $first -eq 'run' -and ($args[1] -is [string]) -and $args[1].ToLower().EndsWith('.ns')) {{
+            & node-rust @args
+            return
+        }}
+    }}
+
+    $realNode = Get-Command -Name node -CommandType Application -ErrorAction SilentlyContinue |
+        Where-Object {{ $_.Source -notmatch '\.(cmd|bat|ps1)$' }} |
+        Select-Object -First 1 -ExpandProperty Source
+    if ($realNode) {{
+        & $realNode @args
+    }} else {{
+        Write-Error "Node.js executable not found in PATH."
+    }}
+}}
+{WRAPPER_MARKER_END}"#
+        )),
+        other => Err(format!(
+            "Unsupported shell '{other}'. Choose one of: bash, zsh, fish, powershell, pwsh"
+        )),
+    }
+}
+
+fn cmd_shell_hook(args: &[String]) -> Result<(), String> {
+    let shell = args
+        .first()
+        .ok_or("Usage: node-rust shell-hook <bash|zsh|fish|powershell|pwsh>")?;
+    println!("{}", render_shell_hook(shell)?);
+    Ok(())
+}
+
+fn profile_path_for_shell(shell: &str) -> Result<PathBuf, String> {
+    let home = std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(PathBuf::from)
+        .ok_or("Unable to determine home directory")?;
+    match shell.to_ascii_lowercase().as_str() {
+        "bash" => {
+            if cfg!(target_os = "macos") {
+                let bp = home.join(".bash_profile");
+                let br = home.join(".bashrc");
+                if bp.exists() && !br.exists() {
+                    return Ok(bp);
+                }
+            }
+            Ok(home.join(".bashrc"))
+        }
+        "zsh" => Ok(home.join(".zshrc")),
+        "fish" => Ok(home.join(".config").join("fish").join("conf.d").join("nodelang.fish")),
+        "powershell" => {
+            if cfg!(windows) {
+                Ok(home
+                    .join("Documents")
+                    .join("WindowsPowerShell")
+                    .join("Microsoft.PowerShell_profile.ps1"))
+            } else {
+                Ok(home
+                    .join(".config")
+                    .join("powershell")
+                    .join("Microsoft.PowerShell_profile.ps1"))
+            }
+        }
+        "pwsh" => {
+            if cfg!(windows) {
+                Ok(home
+                    .join("Documents")
+                    .join("PowerShell")
+                    .join("Microsoft.PowerShell_profile.ps1"))
+            } else {
+                Ok(home
+                    .join(".config")
+                    .join("powershell")
+                    .join("Microsoft.PowerShell_profile.ps1"))
+            }
+        }
+        other => Err(format!("Unsupported shell '{other}'")),
+    }
+}
+
+fn detect_shells() -> Vec<&'static str> {
+    if cfg!(windows) {
+        let mut shells = vec!["powershell"];
+        let has_pwsh = std::env::var_os("PATH")
+            .map(|paths| {
+                std::env::split_paths(&paths)
+                    .any(|p| p.join("pwsh.exe").is_file() || p.join("pwsh").is_file())
+            })
+            .unwrap_or(false);
+        if has_pwsh {
+            shells.push("pwsh");
+        }
+        return shells;
+    }
+    if let Ok(sh) = std::env::var("SHELL") {
+        let lower = sh.to_ascii_lowercase();
+        if lower.ends_with("zsh") {
+            return vec!["zsh"];
+        }
+        if lower.ends_with("fish") {
+            return vec!["fish"];
+        }
+        if lower.ends_with("bash") {
+            return vec!["bash"];
+        }
+    }
+    if cfg!(target_os = "macos") {
+        vec!["zsh"]
+    } else {
+        vec!["bash"]
+    }
+}
+
+fn upsert_hook_file(profile: &Path, block: &str) -> Result<&'static str, String> {
+    if let Some(parent) = profile.parent() {
+        std::fs::create_dir_all(parent)
+            .map_err(|e| format!("Failed to create dir '{}': {e}", parent.display()))?;
+    }
+    if !profile.exists() {
+        std::fs::write(profile, format!("{block}\n"))
+            .map_err(|e| format!("Failed to write '{}': {e}", profile.display()))?;
+        return Ok("created");
+    }
+    let existing = std::fs::read_to_string(profile)
+        .map_err(|e| format!("Failed to read '{}': {e}", profile.display()))?;
+    if let (Some(start), Some(end_rel)) = (existing.find(WRAPPER_MARKER_START), existing.find(WRAPPER_MARKER_END)) {
+        let end = end_rel + WRAPPER_MARKER_END.len();
+        if start <= end_rel {
+            let mut updated = String::new();
+            updated.push_str(&existing[..start]);
+            updated.push_str(block);
+            updated.push_str(&existing[end..]);
+            if updated == existing {
+                return Ok("unchanged");
+            }
+            std::fs::write(profile, updated)
+                .map_err(|e| format!("Failed to write '{}': {e}", profile.display()))?;
+            return Ok("updated");
+        }
+    }
+    let sep = if existing.is_empty() || existing.ends_with("\n\n") {
+        ""
+    } else if existing.ends_with('\n') {
+        "\n"
+    } else {
+        "\n\n"
+    };
+    let updated = format!("{existing}{sep}{block}\n");
+    std::fs::write(profile, updated)
+        .map_err(|e| format!("Failed to write '{}': {e}", profile.display()))?;
+    Ok("updated")
+}
+
+fn cmd_install_shell(args: &[String]) -> Result<(), String> {
+    let mut shell_opt = "auto".to_string();
+    let mut i = 0usize;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--shell" if i + 1 < args.len() => {
+                shell_opt = args[i + 1].clone();
+                i += 2;
+            }
+            other => return Err(format!("Unknown install-shell option '{other}'")),
+        }
+    }
+    let targets: Vec<String> = if shell_opt == "auto" {
+        detect_shells().into_iter().map(str::to_string).collect()
+    } else {
+        vec![shell_opt]
+    };
+    for sh in targets {
+        let profile = profile_path_for_shell(&sh)?;
+        let hook = render_shell_hook(&sh)?;
+        let status = upsert_hook_file(&profile, &hook)?;
+        println!("[{sh}] {status}: {}", profile.display());
+    }
     Ok(())
 }
 

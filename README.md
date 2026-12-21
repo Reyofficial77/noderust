@@ -9,8 +9,21 @@
 It lives in a separate directory from **NodeLang (Python)** (`../node-lang`), which stays focused on lightweight procedural 3D modeling with code (`.node`). Models from NodeLang can be imported directly into Node Rust:
 
 ```ns
+// Step 1 (wajib): node import scene.ns
+// Step 2: node-rust run scene.ns
 import "../node-lang/examples/cube.node" from node to "out/kotak.nodest"
 ```
+
+## Installation (via npm)
+
+```sh
+npm install -g @noderust/cli --foreground-scripts   # interactive port (default 7070) & setup
+# or reconfigure anytime later:
+node-rust setup
+node src-cli                                         # interactive terminal SRC (arrow keys + Enter)
+```
+
+You can also migrate an entire NodeLang project at once with `node migrate rust`.
 
 ## Workspace Structure
 
@@ -35,9 +48,10 @@ Or run `cargo` directly once MinGW-w64 is on `PATH`.
 
 ```powershell
 .\target\release\node-rust.exe doctor
+.\target\release\node-rust.exe import examples\01_import_from_nodelang.ns
+.\target\release\node-rust.exe run examples\01_import_from_nodelang.ns
 .\target\release\node-rust.exe import "..\node-lang\examples\cube.node" from node to out\kotak.nodest
 .\target\release\node-rust.exe inspect out\kotak.nodest
-.\target\release\node-rust.exe run examples\01_import_from_nodelang.ns
 .\target\release\node-rust.exe run examples\02_rigged_character.ns
 .\target\release\node-rust.exe run examples\03_film_scene.ns
 .\target\release\node-rust.exe run examples\04_mini_game.ns
@@ -45,12 +59,19 @@ Or run `cargo` directly once MinGW-w64 is on `PATH`.
 .\target\release\node-rust.exe studio --port 7070
 ```
 
-## Node Script (`.ns`) Import Syntax
+## Node Script (`.ns`) Import Syntax (Two-Step)
 
 ```ns
+import "cube.node" from node to "kotak.nodest"
 import kotak.obj from obj to kotak.nodest
-import "../node-lang/examples/cube.node" from node to "out/kotak.nodest"
 create mesh = import kotak.obj from obj to out/kotak.nodest
+```
+
+After adding or updating any `import ... from ... to ...` line in a `.ns` file, you **must** materialize the `.nodest` asset first:
+
+```sh
+node import scene.ns          # or: node-rust import scene.ns
+node-rust run scene.ns        # loads the generated .nodest asset
 ```
 
 Supported `from` formats: `node` (NodeLang `.node`), `obj`, `glb`, `gltf`, `stl`, `ply`, `off`, `nodest`.

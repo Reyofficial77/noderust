@@ -11,7 +11,10 @@
 - Build: `.\scripts\noderust.ps1 build` (Windows) or `cargo build --release --workspace` (Unix)
 - Launch SRC: `.\scripts\noderust.ps1 src` or `scripts\NodeRust-SRC.cmd`
 - Lint: `cargo clippy --workspace --all-targets`
-- Import: `node-rust import <file> from <format> to <target.nodest>`
+- Import (script, required after adding `import ... from ... to ...`): `node import <script.ns>` (or `node-rust import <script.ns>`)
+- Import (single asset): `node-rust import <file> from <format> to <target.nodest>`
+- Global npm CLI: `npm install -g @noderust/cli --foreground-scripts` (or `node-rust setup`)
+- SRC (CLI/TUI): `node src-cli` (arrow keys + Enter)
 - Studio: `node-rust studio --port 7070`
 - Doctor: `node-rust doctor`
 

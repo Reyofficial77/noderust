@@ -1,0 +1,44 @@
+{
+  "name": "@noderust/cli",
+  "version": "0.1.0",
+  "description": "Node Rust CLI & Server Resource Control - 3D modeling, rigging, animation/film, game physics, Node Script (.ns), and .nodest assets",
+  "license": "MIT",
+  "homepage": "https://github.com/Reyofficial77/noderust",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Reyofficial77/noderust"
+  },
+  "bugs": {
+    "url": "https://github.com/Reyofficial77/noderust/issues"
+  },
+  "bin": {
+    "node-rust": "./bin/node-rust.js",
+    "noderust": "./bin/node-rust.js",
+    "node-rust-src": "./bin/node-rust-src.js"
+  },
+  "files": [
+    "bin/",
+    "scripts/postinstall.js",
+    "README.md"
+  ],
+  "scripts": {
+    "postinstall": "node scripts/postinstall.js"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "keywords": [
+    "noderust",
+    "nodescript",
+    "nodest",
+    "rust",
+    "3d",
+    "rigging",
+    "animation",
+    "game",
+    "cli"
+  ],
+  "publishConfig": {
+    "access": "public"
+  }
+}

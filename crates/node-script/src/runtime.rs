@@ -3,9 +3,9 @@
 
 use crate::ast::{BinOp, Expr, Program, Stmt, UnaryOp};
 use nodest_format::{
-    auto_skin_mesh, color_mesh, convert_asset, deform_mesh, export_document, import_asset,
-    make_capsule, make_cone, make_cube, make_cylinder, make_plane, make_pyramid, make_sphere,
-    make_torus, material_mesh, merge_meshes, move_mesh, parse_color_str, rename_mesh, rotate_mesh,
+    auto_skin_mesh, color_mesh, deform_mesh, export_document, import_asset, make_capsule,
+    make_cone, make_cube, make_cylinder, make_plane, make_pyramid, make_sphere, make_torus,
+    material_mesh, merge_meshes, move_mesh, parse_color_str, rename_mesh, rotate_mesh,
     sample_clip_pose, scale_mesh, AnimationClip, BodyType, BonePose, CameraNode, ColliderAabb,
     FilmSequence, GameEntity, GameWorld, Interpolation, LightNode, Mesh, NodestDocument, Rig,
     RigidBody, TrackProperty,
@@ -167,6 +167,7 @@ pub struct RunOutput {
 pub struct Runtime {
     pub base_dir: PathBuf,
     pub save_exports: bool,
+    pub script_hint: Option<String>,
     pub logs: Vec<String>,
     pub exported_files: Vec<PathBuf>,
     scopes: Vec<HashMap<String, Value>>,
@@ -190,6 +191,7 @@ impl Runtime {
         Self {
             base_dir,
             save_exports,
+            script_hint: None,
             logs: Vec::new(),
             exported_files: Vec::new(),
             scopes: vec![globals],
@@ -202,6 +204,11 @@ impl Runtime {
             last_world: None,
             last_doc: None,
         }
+    }
+
+    pub fn with_script_hint(mut self, hint: impl Into<String>) -> Self {
+        self.script_hint = Some(hint.into());
+        self
     }
 
     fn resolve_path(&self, raw: &str) -> PathBuf {
@@ -294,19 +301,17 @@ impl Runtime {
     }
 
     fn exec_import(&mut self, source: &str, from_format: &str, target: &str) -> Result<Value, String> {
-        let src_path = self.resolve_path(source);
         let target_path = self.resolve_path(target);
-        let doc = if self.save_exports {
-            let d = convert_asset(&src_path, from_format, &target_path)?;
-            self.exported_files.push(target_path.clone());
-            d
-        } else {
-            import_asset(&src_path, from_format)?
-        };
+        if !target_path.is_file() {
+            let hint = self.script_hint.as_deref().unwrap_or("<file.ns>");
+            return Err(format!(
+                "Imported asset '{}' has not been generated yet (from '{}' as {}). Run `node import {}` (or `node-rust import {}`) first.",
+                target, source, from_format, hint, hint
+            ));
+        }
+        let doc = NodestDocument::load_nodest(&target_path)?;
         let msg = format!(
-            "Imported '{}' ({}) -> '{}' ({} parts, {} verts, {} faces)",
-            source,
-            from_format,
+            "Loaded imported asset '{}' ({} parts, {} verts, {} faces)",
             target,
             doc.meshes.len(),
             doc.total_vertices(),

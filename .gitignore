@@ -1,5 +1,8 @@
 /target/
 out/
+node_modules/
+bin/native/
+*.tgz
 *.tmp
 .DS_Store
 Thumbs.db
