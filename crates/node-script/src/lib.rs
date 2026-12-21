@@ -266,6 +266,7 @@ create hasil = k2:
     color("#F5CD30")
     name("kotak_emas")
 print("ok", hasil)
+println("Hello world")
 "##;
         // Must fail before `node import` materializes the .nodest files
         let err = run_source(src, &tmp, true).expect_err("should require node import first");
@@ -281,6 +282,7 @@ print("ok", hasil)
         let out = run_source(src, &tmp, true).expect("run ok");
         assert_eq!(out.document.meshes[0].name, "kotak_emas");
         assert!(out.logs.iter().any(|l| l.contains("Loaded imported asset")));
+        assert!(out.logs.iter().any(|l| l == "Hello world"));
 
         let _ = std::fs::remove_dir_all(&tmp);
     }

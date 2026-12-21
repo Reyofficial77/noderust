@@ -1,6 +1,6 @@
 {
   "name": "@noderust/cli",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Node Rust CLI & Server Resource Control - 3D modeling, rigging, animation/film, game physics, Node Script (.ns), and .nodest assets",
   "license": "MIT",
   "homepage": "https://github.com/Reyofficial77/noderust",

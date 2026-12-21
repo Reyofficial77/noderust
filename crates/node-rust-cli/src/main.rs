@@ -421,10 +421,264 @@ fn prompt_line(label: &str) -> Result<String, String> {
     Ok(buf.trim().to_string())
 }
 
+const SETUP_BANNER: &[&str] = &[
+    "███╗   ██╗ ██████╗ ██████╗ ███████╗██████╗ ██╗   ██╗███████╗████████╗",
+    "████╗  ██║██╔═══██╗██╔══██╗██╔════╝██╔══██╗██║   ██║██╔════╝╚══██╔══╝",
+    "██╔██╗ ██║██║   ██║██║  ██║█████╗  ██████╔╝██║   ██║███████╗   ██║   ",
+    "██║╚██╗██║██║   ██║██║  ██║██╔══╝  ██╔══██╗██║   ██║╚════██║   ██║   ",
+    "██║ ╚████║╚██████╔╝██████╔╝███████╗██║  ██║╚██████╔╝███████║   ██║   ",
+    "╚═╝  ╚═══╝ ╚═════╝ ╚═════╝ ╚══════╝╚═╝  ╚═╝ ╚═════╝ ╚══════╝   ╚═╝   ",
+    "                     [ // SETUP // v0.1.1 // ]                       ",
+];
+
+fn orange_banner_line(idx: usize, line: &str) -> String {
+    if idx < 3 {
+        format!("\x1b[1;38;5;208m{line}\x1b[0m")
+    } else if idx < 6 {
+        format!("\x1b[38;5;202m{line}\x1b[0m")
+    } else {
+        format!("\x1b[38;5;214m{line}\x1b[0m")
+    }
+}
+
+#[cfg(windows)]
+fn read_setup_key() -> String {
+    extern "C" {
+        fn _getwch() -> u16;
+    }
+    let ch = unsafe { _getwch() };
+    if ch == 0 || ch == 0xe0 {
+        return match unsafe { _getwch() } {
+            0x48 => "UP",
+            0x50 => "DOWN",
+            0x4b => "LEFT",
+            0x4d => "RIGHT",
+            _ => "",
+        }
+        .to_string();
+    }
+    match ch {
+        13 | 10 => "ENTER".to_string(),
+        27 => "ESC".to_string(),
+        3 => "CTRL_C".to_string(),
+        9 => "DOWN".to_string(),
+        c => char::from_u32(c as u32)
+            .map(|x| x.to_ascii_lowercase().to_string())
+            .unwrap_or_default(),
+    }
+}
+
+#[cfg(not(windows))]
+fn read_setup_key() -> String {
+    use std::io::Read;
+    let _ = std::process::Command::new("stty")
+        .args(["raw", "-echo"])
+        .status();
+    let mut stdin = std::io::stdin();
+    let mut buf = [0u8; 1];
+    let key = if stdin.read(&mut buf).unwrap_or(0) == 1 {
+        match buf[0] {
+            0x1b => {
+                let mut seq = [0u8; 2];
+                if stdin.read(&mut seq).unwrap_or(0) == 2 && seq[0] == b'[' {
+                    match seq[1] {
+                        b'A' => "UP".to_string(),
+                        b'B' => "DOWN".to_string(),
+                        b'C' => "RIGHT".to_string(),
+                        b'D' => "LEFT".to_string(),
+                        _ => "ESC".to_string(),
+                    }
+                } else {
+                    "ESC".to_string()
+                }
+            }
+            b'\r' | b'\n' => "ENTER".to_string(),
+            3 => "CTRL_C".to_string(),
+            b'\t' => "DOWN".to_string(),
+            b => (b as char).to_ascii_lowercase().to_string(),
+        }
+    } else {
+        "ESC".to_string()
+    };
+    let _ = std::process::Command::new("stty").arg("sane").status();
+    key
+}
+
 fn cmd_setup() -> Result<(), String> {
+    use std::io::{IsTerminal, Write};
     let mut cfg = load_user_config();
-    println!("=== Node Rust Interactive Configuration ===");
-    println!("Tekan Enter untuk menggunakan nilai default.\n");
+    let hosts = ["127.0.0.1", "0.0.0.0"];
+    let formats = ["nodest", "glb", "gltf", "obj", "stl", "ply", "off"];
+
+    if std::io::stdin().is_terminal() && std::io::stdout().is_terminal() {
+        let mut install_hook = true;
+        let mut cursor: usize = 0;
+        let mut notice = String::new();
+        let mut saved = false;
+
+        print!("\x1b[?25l");
+        let _ = std::io::stdout().flush();
+
+        loop {
+            print!("\x1b[2J\x1b[H");
+            for (idx, line) in SETUP_BANNER.iter().enumerate() {
+                println!("{}", orange_banner_line(idx, line));
+            }
+            let border = format!("\x1b[38;5;202m+{}+\x1b[0m", "-".repeat(69));
+            println!("{border}");
+            let ws_disp = if cfg.workspace.is_empty() {
+                "(active directory)"
+            } else {
+                &cfg.workspace
+            };
+            let rows: Vec<(&str, String)> = vec![
+                ("Studio Port", cfg.port.to_string()),
+                ("Bind Host", cfg.host.clone()),
+                ("Default Export Format", cfg.default_export_format.to_ascii_uppercase()),
+                ("Default Workspace", ws_disp.to_string()),
+                ("Install 'node' Wrapper", if install_hook { "YES" } else { "NO" }.to_string()),
+                ("[ Save & Apply ]", String::new()),
+                ("[ Reset Defaults ]", String::new()),
+                ("[ Cancel / Exit ]", String::new()),
+            ];
+            for (idx, (label, val)) in rows.iter().enumerate() {
+                let is_sel = idx == cursor;
+                let pointer = if is_sel { ">> " } else { "   " };
+                let body = if val.is_empty() {
+                    format!("{pointer}{label}")
+                } else {
+                    format!("{pointer}{label:<28} : {val}")
+                };
+                let padded = format!("{body:<67}");
+                let styled = if is_sel {
+                    format!("\x1b[1;38;5;16;48;5;208m{padded}\x1b[0m")
+                } else if idx == 5 {
+                    format!("\x1b[38;5;214m{padded}\x1b[0m")
+                } else {
+                    padded
+                };
+                println!("\x1b[38;5;202m| \x1b[0m{styled}\x1b[38;5;202m |\x1b[0m");
+                if idx == 4 {
+                    println!("{border}");
+                }
+            }
+            println!("{border}");
+            if !notice.is_empty() {
+                println!("\x1b[38;5;214m  > {notice}\x1b[0m");
+            }
+            println!("\x1b[38;5;245m  Up/Down: Move  |  Left/Right: Change  |  Enter: Select/Edit  |  Q: Exit\x1b[0m");
+            let _ = std::io::stdout().flush();
+
+            match read_setup_key().as_str() {
+                "q" | "ESC" | "CTRL_C" => break,
+                "UP" => cursor = (cursor + 7) % 8,
+                "DOWN" => cursor = (cursor + 1) % 8,
+                k @ ("LEFT" | "RIGHT") => {
+                    let forward = k == "RIGHT";
+                    match cursor {
+                        0 => {
+                            cfg.port = if forward {
+                                cfg.port.saturating_add(1).clamp(1, 65535)
+                            } else {
+                                cfg.port.saturating_sub(1).max(1)
+                            };
+                        }
+                        1 => {
+                            let i = hosts.iter().position(|&h| h == cfg.host).unwrap_or(0);
+                            let next = if forward { i + 1 } else { i + hosts.len() - 1 };
+                            cfg.host = hosts[next % hosts.len()].to_string();
+                        }
+                        2 => {
+                            let i = formats
+                                .iter()
+                                .position(|&f| f == cfg.default_export_format)
+                                .unwrap_or(0);
+                            let next = if forward { i + 1 } else { i + formats.len() - 1 };
+                            cfg.default_export_format = formats[next % formats.len()].to_string();
+                        }
+                        4 => install_hook = !install_hook,
+                        _ => {}
+                    }
+                }
+                "ENTER" => match cursor {
+                    0 => {
+                        println!("\x1b[?25h");
+                        let raw = prompt_line(&format!("Studio Port [{}]: ", cfg.port))?;
+                        print!("\x1b[?25l");
+                        if !raw.is_empty() {
+                            match raw.parse::<u16>() {
+                                Ok(p) if p >= 1 => {
+                                    cfg.port = p;
+                                    notice = format!("Port updated to {p}");
+                                }
+                                _ => notice = "Invalid port (must be 1-65535)".to_string(),
+                            }
+                        }
+                    }
+                    1 => {
+                        println!("\x1b[?25h");
+                        let raw = prompt_line(&format!("Bind Host [{}]: ", cfg.host))?;
+                        print!("\x1b[?25l");
+                        if !raw.is_empty() {
+                            cfg.host = raw;
+                        }
+                    }
+                    2 => {
+                        let i = formats
+                            .iter()
+                            .position(|&f| f == cfg.default_export_format)
+                            .unwrap_or(0);
+                        cfg.default_export_format = formats[(i + 1) % formats.len()].to_string();
+                    }
+                    3 => {
+                        println!("\x1b[?25h");
+                        let raw = prompt_line(&format!("Default Workspace [{ws_disp}]: "))?;
+                        print!("\x1b[?25l");
+                        cfg.workspace = raw;
+                    }
+                    4 => install_hook = !install_hook,
+                    5 => {
+                        saved = true;
+                        break;
+                    }
+                    6 => {
+                        cfg = UserConfig::default();
+                        install_hook = true;
+                        notice = "Reset to defaults (port 7070).".to_string();
+                    }
+                    7 => break,
+                    _ => {}
+                },
+                _ => {}
+            }
+        }
+
+        println!("\x1b[?25h");
+        let _ = std::io::stdout().flush();
+
+        if !saved {
+            println!("Setup cancelled. No changes were saved.");
+            return Ok(());
+        }
+        let (cfg_path, srv_path) = save_user_config(&cfg)?;
+        if install_hook {
+            let _ = cmd_install_shell(&[]);
+        }
+        println!("\x1b[38;5;214mSaved config : {}\x1b[0m", cfg_path.display());
+        println!(
+            "\x1b[38;5;214mSRC default  : {} (http://{}:{})\x1b[0m",
+            srv_path.display(),
+            cfg.host,
+            cfg.port
+        );
+        return Ok(());
+    }
+
+    // Non-TTY fallback (piped input)
+    for line in SETUP_BANNER {
+        println!("{line}");
+    }
+    println!("Press Enter to keep default values.\n");
 
     loop {
         let raw = prompt_line(&format!("Studio Port [{}]: ", cfg.port))?;
@@ -437,7 +691,7 @@ fn cmd_setup() -> Result<(), String> {
                 break;
             }
         }
-        println!("  Port tidak valid. Masukkan angka 1 - 65535.");
+        println!("  Invalid port. Enter a number between 1 and 65535.");
     }
 
     let raw_host = prompt_line(&format!("Bind Host [{}]: ", cfg.host))?;
@@ -454,7 +708,7 @@ fn cmd_setup() -> Result<(), String> {
     }
 
     let ws_label = if cfg.workspace.is_empty() {
-        "folder aktif saat dijalankan"
+        "active directory"
     } else {
         &cfg.workspace
     };
@@ -464,7 +718,7 @@ fn cmd_setup() -> Result<(), String> {
     }
 
     let (cfg_path, srv_path) = save_user_config(&cfg)?;
-    let hook_ans = prompt_line("Install smart `node` shell wrapper sekarang? [Y/n]: ")?;
+    let hook_ans = prompt_line("Install smart `node` shell wrapper now? [Y/n]: ")?;
     let install_hook = hook_ans.is_empty()
         || matches!(
             hook_ans.to_ascii_lowercase().as_str(),
@@ -473,9 +727,9 @@ fn cmd_setup() -> Result<(), String> {
     if install_hook {
         let _ = cmd_install_shell(&[]);
     }
-    println!("\nKonfigurasi tersimpan: {}", cfg_path.display());
+    println!("\nConfiguration saved: {}", cfg_path.display());
     println!(
-        "Default server SRC   : {} (http://{}:{})",
+        "Default SRC server : {} (http://{}:{})",
         srv_path.display(),
         cfg.host,
         cfg.port
@@ -571,32 +825,47 @@ fn cmd_studio(args: &[String]) -> Result<(), String> {
     studio::serve(&host, port, dir)
 }
 
+fn is_termux() -> bool {
+    cfg!(target_os = "android")
+        || std::env::var_os("TERMUX_VERSION").is_some_and(|v| !v.is_empty())
+        || std::env::var("PREFIX").is_ok_and(|p| p.contains("com.termux"))
+}
+
 fn cmd_src(args: &[String]) -> Result<(), String> {
-    let bin_name = if cfg!(windows) {
-        "node-rust-src.exe"
+    if is_termux() {
+        return Err(
+            "Desktop GUI SRC is not supported in Termux (Android). Use `node src-cli` (or `node-rust src-cli`) for the interactive terminal SRC."
+                .to_string(),
+        );
+    }
+    let bin_names: &[&str] = if cfg!(windows) {
+        &["node-rust-src.exe", "NodeRust-SRC.exe"]
+    } else if cfg!(target_os = "macos") {
+        &["node-rust-src", "NodeRust-SRC.app/Contents/MacOS/node-rust-src"]
     } else {
-        "node-rust-src"
+        &["node-rust-src"]
     };
     let mut candidates: Vec<PathBuf> = Vec::new();
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(dir) = exe.parent() {
-            candidates.push(dir.join(bin_name));
-            candidates.push(dir.join("release").join(bin_name));
-            candidates.push(dir.join("debug").join(bin_name));
+    for bin_name in bin_names {
+        if let Ok(exe) = std::env::current_exe() {
+            if let Some(dir) = exe.parent() {
+                candidates.push(dir.join(bin_name));
+                candidates.push(dir.join("release").join(bin_name));
+                candidates.push(dir.join("debug").join(bin_name));
+            }
         }
-    }
-    if let Ok(cwd) = std::env::current_dir() {
-        candidates.push(cwd.join("target").join("release").join(bin_name));
-        candidates.push(cwd.join("target").join("debug").join(bin_name));
-        candidates.push(cwd.join(bin_name));
+        if let Ok(cwd) = std::env::current_dir() {
+            candidates.push(cwd.join("target").join("release").join(bin_name));
+            candidates.push(cwd.join("target").join("debug").join(bin_name));
+            candidates.push(cwd.join(bin_name));
+        }
     }
     let src_bin = candidates
         .into_iter()
         .find(|p| p.is_file())
         .ok_or_else(|| {
-            format!(
-                "{bin_name} not found. Build it with: cargo build --release -p node-rust-src"
-            )
+            "node-rust-src binary not found. Build it with: cargo build --release -p node-rust-src"
+                .to_string()
         })?;
     let mut cmd = std::process::Command::new(&src_bin);
     cmd.args(args)
@@ -902,6 +1171,9 @@ fn cmd_install_shell(args: &[String]) -> Result<(), String> {
 fn cmd_doctor() -> Result<(), String> {
     println!("Node Rust v{VERSION} Doctor");
     println!("  OS / Arch:       {} / {}", std::env::consts::OS, std::env::consts::ARCH);
+    if is_termux() {
+        println!("  Termux (Android): detected (CLI + WebGL Studio ready; use 'node src-cli' for SRC)");
+    }
     println!("  Visual Studio:   NOT required (pure-Rust GNU/stdlib build)");
     let py = find_python_bin();
     println!(

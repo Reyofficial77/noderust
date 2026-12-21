@@ -1701,7 +1701,7 @@ dependencies = [
 
 [[package]]
 name = "node-rust-cli"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "node-script",
  "nodest-format",
@@ -1710,7 +1710,7 @@ dependencies = [
 
 [[package]]
 name = "node-rust-src"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "chrono",
  "eframe",
@@ -1723,7 +1723,7 @@ dependencies = [
 
 [[package]]
 name = "node-script"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "nodest-format",
  "serde_json",
@@ -1731,7 +1731,7 @@ dependencies = [
 
 [[package]]
 name = "nodest-format"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "serde",
  "serde_json",

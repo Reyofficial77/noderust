@@ -175,4 +175,4 @@ document(hero, skel, wave, intro, w):
 
 - **Konstanta:** `PI`, `pi`, `TAU`.
 - **Matematika:** `sin(x)`, `cos(x)`, `tan(x)`, `sqrt(x)`, `abs(x)`, `floor(x)`, `ceil(x)`, `round(x)`, `pow(base, exp)`, `rad(deg)`, `deg(rad)`, `min(...)`, `max(...)`.
-- **Utilitas:** `print(...)`, `str(x)`, `int(x)`, `float(x)`, `len(x)`, `push(list, item)`, `range(start, end, step = 1)`.
+- **Utilitas:** `print(...)`, `println("Hello world")`, `str(x)`, `int(x)`, `float(x)`, `len(x)`, `push(list, item)`, `range(start, end, step = 1)`.

@@ -1,21 +1,39 @@
 "use strict";
 
 const fs = require("fs");
-const https = require("https");
-const os = require("os");
 const path = require("path");
 const readline = require("readline");
 const { spawnSync } = require("child_process");
+const {
+  defaultNativeDir,
+  ensureNativeBinaries,
+  getConfigHome,
+  getFallbackBinDir,
+} = require("../bin/download-binary");
 
 const pkgRoot = path.resolve(__dirname, "..");
-const pkg = require(path.join(pkgRoot, "package.json"));
-const nativeDir = path.join(pkgRoot, "bin", "native");
-
-const configHome = process.env.NODERUST_HOME
-  ? path.resolve(process.env.NODERUST_HOME)
-  : path.join(os.homedir(), ".noderust");
+const configHome = getConfigHome();
 const configPath = path.join(configHome, "config.json");
 const serversPath = path.join(configHome, "servers.json");
+
+const BANNER = [
+  "███╗   ██╗ ██████╗ ██████╗ ███████╗██████╗ ██╗   ██╗███████╗████████╗",
+  "████╗  ██║██╔═══██╗██╔══██╗██╔════╝██╔══██╗██║   ██║██╔════╝╚══██╔══╝",
+  "██╔██╗ ██║██║   ██║██║  ██║█████╗  ██████╔╝██║   ██║███████╗   ██║   ",
+  "██║╚██╗██║██║   ██║██║  ██║██╔══╝  ██╔══██╗██║   ██║╚════██║   ██║   ",
+  "██║ ╚████║╚██████╔╝██████╔╝███████╗██║  ██║╚██████╔╝███████║   ██║   ",
+  "╚═╝  ╚═══╝ ╚═════╝ ╚═════╝ ╚══════╝╚═╝  ╚═╝ ╚═════╝ ╚══════╝   ╚═╝   ",
+  "                   [ // NPM SETUP // v0.1.1 // ]                     ",
+];
+
+const HOSTS = ["127.0.0.1", "0.0.0.0"];
+const FORMATS = ["nodest", "glb", "gltf", "obj", "stl", "ply", "off"];
+
+const orange = (s, c) => (c ? `\x1b[1;38;5;208m${s}\x1b[0m` : s);
+const deepOrange = (s, c) => (c ? `\x1b[38;5;202m${s}\x1b[0m` : s);
+const amber = (s, c) => (c ? `\x1b[38;5;214m${s}\x1b[0m` : s);
+const dim = (s, c) => (c ? `\x1b[38;5;245m${s}\x1b[0m` : s);
+const selected = (s, c) => (c ? `\x1b[1;38;5;16;48;5;208m${s}\x1b[0m` : s);
 
 const DEFAULTS = {
   host: "127.0.0.1",
@@ -23,80 +41,6 @@ const DEFAULTS = {
   default_export_format: "nodest",
   workspace: "",
 };
-
-function platformAsset() {
-  const { platform, arch } = process;
-  if (platform === "win32" && arch === "x64") return "noderust-windows-x86_64.zip";
-  if (platform === "linux" && arch === "x64") return "noderust-linux-x86_64.tar.gz";
-  if (platform === "darwin" && arch === "arm64") return "noderust-macos-arm64.tar.gz";
-  if (platform === "darwin" && arch === "x64") return "noderust-macos-x86_64.tar.gz";
-  return null;
-}
-
-function downloadFile(url, destPath, redirectsLeft = 5) {
-  return new Promise((resolve, reject) => {
-    const req = https.get(
-      url,
-      { headers: { "User-Agent": "@noderust/cli-postinstall" } },
-      (res) => {
-        if (
-          res.statusCode >= 300 &&
-          res.statusCode < 400 &&
-          res.headers.location &&
-          redirectsLeft > 0
-        ) {
-          res.resume();
-          resolve(downloadFile(res.headers.location, destPath, redirectsLeft - 1));
-          return;
-        }
-        if (res.statusCode !== 200) {
-          res.resume();
-          reject(new Error(`HTTP ${res.statusCode} for ${url}`));
-          return;
-        }
-        const file = fs.createWriteStream(destPath);
-        res.pipe(file);
-        file.on("finish", () => file.close(() => resolve(destPath)));
-        file.on("error", reject);
-      }
-    );
-    req.setTimeout(15000, () => {
-      req.destroy(new Error("Download timed out"));
-    });
-    req.on("error", reject);
-  });
-}
-
-function extractArchive(archivePath, outDir) {
-  fs.mkdirSync(outDir, { recursive: true });
-  if (archivePath.endsWith(".zip")) {
-    const res = spawnSync(
-      "powershell",
-      [
-        "-NoProfile",
-        "-Command",
-        `Expand-Archive -Path '${archivePath.replace(/'/g, "''")}' -DestinationPath '${outDir.replace(/'/g, "''")}' -Force`,
-      ],
-      { stdio: "inherit" }
-    );
-    if (res.status !== 0) {
-      throw new Error(`Failed to extract zip archive (exit ${res.status})`);
-    }
-    return;
-  }
-  const res = spawnSync("tar", ["-xzf", archivePath, "-C", outDir], { stdio: "inherit" });
-  if (res.status !== 0) {
-    throw new Error(`Failed to extract tar.gz archive (exit ${res.status})`);
-  }
-  for (const binName of ["node-rust", "node-rust-src"]) {
-    const full = path.join(outDir, binName);
-    if (fs.existsSync(full)) {
-      try {
-        fs.chmodSync(full, 0o755);
-      } catch (_) {}
-    }
-  }
-}
 
 function loadExistingConfig() {
   try {
@@ -170,119 +114,215 @@ function parseYesNo(raw, fallback) {
   return fallback;
 }
 
-function createLineReader() {
-  if (process.stdin.isTTY) {
-    const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
-    return {
-      ask: (prompt) => new Promise((resolve) => rl.question(prompt, resolve)),
-      close: () => rl.close(),
+function findInstalledCli() {
+  const exeName = process.platform === "win32" ? "node-rust.exe" : "node-rust";
+  const candidates = [
+    path.join(defaultNativeDir, exeName),
+    path.join(getFallbackBinDir(), exeName),
+    path.join(pkgRoot, "target", "release", exeName),
+  ];
+  return candidates.find((p) => fs.existsSync(p)) || null;
+}
+
+function readKeyTTY() {
+  return new Promise((resolve) => {
+    const onData = (buf) => {
+      cleanup();
+      const s = buf.toString("utf-8");
+      if (s === "\x1b[A") return resolve("UP");
+      if (s === "\x1b[B") return resolve("DOWN");
+      if (s === "\x1b[C") return resolve("RIGHT");
+      if (s === "\x1b[D") return resolve("LEFT");
+      if (s === "\r" || s === "\n") return resolve("ENTER");
+      if (s === "\x03") return resolve("CTRL_C");
+      if (s === "\x1b") return resolve("ESC");
+      if (s === "\t") return resolve("DOWN");
+      resolve(s.toLowerCase());
     };
+    const cleanup = () => {
+      process.stdin.removeListener("data", onData);
+      try {
+        process.stdin.setRawMode(false);
+      } catch (_) {}
+      process.stdin.pause();
+    };
+    try {
+      process.stdin.setRawMode(true);
+    } catch (_) {}
+    process.stdin.resume();
+    process.stdin.once("data", onData);
+  });
+}
+
+function askLineTTY(prompt) {
+  const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+  return new Promise((resolve) =>
+    rl.question(prompt, (ans) => {
+      rl.close();
+      resolve(ans);
+    })
+  );
+}
+
+async function runArrowMenuTTY() {
+  const useColor = Boolean(process.stdout.isTTY);
+  let cfg = loadExistingConfig();
+  let installHook = true;
+  let cursor = 0;
+  let notice = "";
+  let done = false;
+  let saved = false;
+
+  const rows = () => [
+    ["Studio Port", String(cfg.port)],
+    ["Bind Host", cfg.host],
+    ["Default Export Format", cfg.default_export_format.toUpperCase()],
+    ["Default Workspace", cfg.workspace || "(active directory)"],
+    ["Install 'node' Wrapper", installHook ? "YES" : "NO"],
+    ["[ Save & Apply ]", ""],
+    ["[ Reset Defaults ]", ""],
+    ["[ Cancel / Exit ]", ""],
+  ];
+
+  const render = () => {
+    const list = rows();
+    const border = deepOrange("+" + "-".repeat(69) + "+", useColor);
+    const out = BANNER.map((l, i) => (i < 3 ? orange(l, useColor) : i < 6 ? deepOrange(l, useColor) : amber(l, useColor)));
+    out.push(border);
+    list.forEach(([label, val], idx) => {
+      const sel = idx === cursor;
+      const body = `${sel ? ">> " : "   "}${val ? label.padEnd(28) + " : " + val : label}`.padEnd(67);
+      const styled = sel ? selected(body, useColor) : idx === 5 ? amber(body, useColor) : body;
+      out.push(deepOrange("| ", useColor) + styled + deepOrange(" |", useColor));
+      if (idx === 4) out.push(border);
+    });
+    out.push(border);
+    if (notice) out.push(amber(`  > ${notice}`, useColor));
+    out.push(dim("  Up/Down: Move  |  Left/Right: Change  |  Enter: Select/Edit  |  Q: Exit", useColor));
+    process.stdout.write("\x1b[2J\x1b[H" + out.join("\n") + "\n");
+  };
+
+  process.stdout.write("\x1b[?25l");
+  try {
+    while (!done) {
+      render();
+      const key = await readKeyTTY();
+      if (key === "q" || key === "ESC" || key === "CTRL_C") done = true;
+      else if (key === "UP") cursor = (cursor - 1 + 8) % 8;
+      else if (key === "DOWN") cursor = (cursor + 1) % 8;
+      else if (key === "LEFT" || key === "RIGHT") {
+        const step = key === "LEFT" ? -1 : 1;
+        if (cursor === 0) cfg.port = Math.max(1, Math.min(65535, cfg.port + step));
+        else if (cursor === 1) cfg.host = HOSTS[(Math.max(0, HOSTS.indexOf(cfg.host)) + step + HOSTS.length) % HOSTS.length];
+        else if (cursor === 2) cfg.default_export_format = FORMATS[(Math.max(0, FORMATS.indexOf(cfg.default_export_format)) + step + FORMATS.length) % FORMATS.length];
+        else if (cursor === 4) installHook = !installHook;
+      } else if (key === "ENTER") {
+        if (cursor === 0) {
+          process.stdout.write("\x1b[?25h\n");
+          const raw = (await askLineTTY(`Studio Port [${cfg.port}]: `)).trim();
+          process.stdout.write("\x1b[?25l");
+          if (raw) {
+            const n = Number(raw);
+            if (Number.isInteger(n) && n >= 1 && n <= 65535) {
+              cfg.port = n;
+              notice = `Port updated to ${n}`;
+            } else notice = "Invalid port (must be 1-65535)";
+          }
+        } else if (cursor === 1) {
+          process.stdout.write("\x1b[?25h\n");
+          const raw = (await askLineTTY(`Bind Host [${cfg.host}]: `)).trim();
+          process.stdout.write("\x1b[?25l");
+          if (raw) cfg.host = raw;
+        } else if (cursor === 2) {
+          cfg.default_export_format = FORMATS[(Math.max(0, FORMATS.indexOf(cfg.default_export_format)) + 1) % FORMATS.length];
+        } else if (cursor === 3) {
+          process.stdout.write("\x1b[?25h\n");
+          const raw = (await askLineTTY(`Default Workspace [${cfg.workspace || "active dir"}]: `)).trim();
+          process.stdout.write("\x1b[?25l");
+          cfg.workspace = raw;
+        } else if (cursor === 4) {
+          installHook = !installHook;
+        } else if (cursor === 5) {
+          saved = true;
+          done = true;
+        } else if (cursor === 6) {
+          cfg = { ...DEFAULTS };
+          installHook = true;
+          notice = `Reset to defaults (port ${DEFAULTS.port})`;
+        } else if (cursor === 7) {
+          done = true;
+        }
+      }
+    }
+  } finally {
+    process.stdout.write("\x1b[?25h\n");
   }
+
+  if (!saved) {
+    console.log("[@noderust/cli] Setup cancelled. Existing configuration unchanged.");
+    return;
+  }
+  saveConfig(cfg);
+  console.log(amber(`[@noderust/cli] Saved config : ${configPath}`, useColor));
+  console.log(amber(`[@noderust/cli] Studio URL   : http://${cfg.host}:${cfg.port}`, useColor));
+  if (installHook && !process.env.NODERUST_HOME) {
+    const bin = findInstalledCli();
+    if (bin) spawnSync(bin, ["install-shell"], { stdio: "inherit" });
+  }
+}
+
+async function runPipedSetup() {
+  const cur = loadExistingConfig();
   let lines = [];
   try {
     lines = fs.readFileSync(0, "utf-8").split(/\r?\n/);
   } catch (_) {}
   let idx = 0;
-  return {
-    ask: async (prompt) => {
-      process.stdout.write(prompt);
-      const ans = idx < lines.length ? lines[idx++] : "";
-      process.stdout.write("\n");
-      return ans;
-    },
-    close: () => {},
+  const ask = (prompt) => {
+    process.stdout.write(prompt + "\n");
+    return idx < lines.length ? lines[idx++] : "";
   };
-}
 
-async function runInteractiveSetup() {
-  const cur = loadExistingConfig();
-  const reader = createLineReader();
-  try {
-    console.log("\n=== Node Rust (@noderust/cli) Setup ===");
-    console.log("Tekan Enter jika ingin menggunakan nilai default.\n");
+  BANNER.forEach((l) => console.log(l));
+  console.log("Press Enter to keep default values.\n");
 
-    let port = cur.port;
-    while (true) {
-      const rawPort = (await reader.ask(`Studio Port [${cur.port}]: `)).trim();
-      if (!rawPort) {
-        port = cur.port;
-        break;
-      }
-      const num = Number(rawPort);
-      if (Number.isInteger(num) && num >= 1 && num <= 65535) {
-        port = num;
-        break;
-      }
-      console.log("  Port tidak valid. Masukkan angka 1 - 65535.");
+  let port = cur.port;
+  while (true) {
+    const rawPort = ask(`Studio Port [${cur.port}]: `).trim();
+    if (!rawPort) break;
+    const num = Number(rawPort);
+    if (Number.isInteger(num) && num >= 1 && num <= 65535) {
+      port = num;
+      break;
     }
+    console.log("  Invalid port. Enter a number between 1 and 65535.");
+  }
+  const host = ask(`Bind Host [${cur.host}]: `).trim() || cur.host;
+  const default_export_format = ask(`Default export format [${cur.default_export_format}]: `).trim().replace(/^\./, "").toLowerCase() || cur.default_export_format;
+  const workspace = ask(`Default workspace [${cur.workspace || "active dir"}]: `).trim() || cur.workspace;
 
-    const host = (await reader.ask(`Bind Host [${cur.host}]: `)).trim() || cur.host;
-    const default_export_format =
-      (await reader.ask(`Default export format [${cur.default_export_format}]: `))
-        .trim()
-        .replace(/^\./, "")
-        .toLowerCase() || cur.default_export_format;
-    const wsLabel = cur.workspace || "folder aktif saat dijalankan";
-    const rawWs = (await reader.ask(`Default workspace directory [${wsLabel}]: `)).trim();
-    const workspace = rawWs || cur.workspace;
+  const cfg = { host, port, default_export_format, workspace };
+  saveConfig(cfg);
+  console.log(`\n[@noderust/cli] Saved config to ${configPath}`);
+  console.log(`[@noderust/cli] Default Studio: http://${cfg.host}:${cfg.port}`);
 
-    const cfg = { host, port, default_export_format, workspace };
-    saveConfig(cfg);
-    console.log(`\n[@noderust/cli] Konfigurasi tersimpan di ${configPath}`);
-    console.log(`[@noderust/cli] Studio default: http://${cfg.host}:${cfg.port}`);
-
-    const installHook = parseYesNo(
-      await reader.ask("Install smart `node` shell wrapper sekarang? [Y/n]: "),
-      true
-    );
-    if (installHook && !process.env.NODERUST_HOME) {
-      const exeName = process.platform === "win32" ? "node-rust.exe" : "node-rust";
-      const bin = [
-        path.join(nativeDir, exeName),
-        path.join(pkgRoot, "target", "release", exeName),
-      ].find((p) => fs.existsSync(p));
-      if (bin) {
-        spawnSync(bin, ["install-shell"], { stdio: "inherit" });
-      }
-    }
-  } finally {
-    reader.close();
+  const installHook = parseYesNo(ask("Install smart `node` shell wrapper now? [Y/n]: "), true);
+  if (installHook && !process.env.NODERUST_HOME) {
+    const bin = findInstalledCli();
+    if (bin) spawnSync(bin, ["install-shell"], { stdio: "inherit" });
   }
 }
 
 async function maybeDownloadBinary() {
   if (process.env.NODERUST_SKIP_DOWNLOAD === "1") return;
-  const exeName = process.platform === "win32" ? "node-rust.exe" : "node-rust";
-  if (
-    fs.existsSync(path.join(nativeDir, exeName)) ||
-    fs.existsSync(path.join(pkgRoot, "target", "release", exeName))
-  ) {
-    return;
-  }
-
-  const asset = platformAsset();
-  if (!asset) {
-    console.warn(
-      `[@noderust/cli] No prebuilt binary for ${process.platform}/${process.arch}. Build from source with Cargo.`
-    );
-    return;
-  }
-
-  const url = `https://github.com/Reyofficial77/noderust/releases/download/v${pkg.version}/${asset}`;
-  const tmpFile = path.join(os.tmpdir(), `noderust-${process.pid}-${asset}`);
+  if (findInstalledCli()) return;
   try {
-    console.log(`[@noderust/cli] Downloading ${asset}...`);
-    await downloadFile(url, tmpFile);
-    extractArchive(tmpFile, nativeDir);
+    await ensureNativeBinaries({ quiet: false });
   } catch (err) {
     console.warn(
       `[@noderust/cli] Could not download prebuilt binary (${err.message}).\n` +
-        "You can build locally with `cargo build --release --workspace` or set NODERUST_BIN."
+        "It will retry automatically on first run, or you can build locally with `cargo build --release --workspace`."
     );
-  } finally {
-    try {
-      if (fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile);
-    } catch (_) {}
   }
 }
 
@@ -290,15 +330,13 @@ async function main() {
   await maybeDownloadBinary();
 
   const forceInteractive = process.argv.includes("--interactive");
-  const isInteractive =
-    forceInteractive ||
-    (!process.env.CI &&
-      process.env.NODERUST_NONINTERACTIVE !== "1" &&
-      Boolean(process.stdin.isTTY) &&
-      Boolean(process.stdout.isTTY));
-
-  if (isInteractive) {
-    await runInteractiveSetup();
+  const isTTY = Boolean(process.stdin.isTTY) && Boolean(process.stdout.isTTY);
+  if (isTTY && !process.env.CI && process.env.NODERUST_NONINTERACTIVE !== "1") {
+    await runArrowMenuTTY();
+    return;
+  }
+  if (forceInteractive) {
+    await runPipedSetup();
     return;
   }
 
@@ -307,7 +345,7 @@ async function main() {
   }
   console.log(
     `[@noderust/cli] Ready with default Studio port ${DEFAULTS.port} (${configPath}).\n` +
-      "  Tip: run `node-rust setup` (or reinstall with `--foreground-scripts`) to customize port & settings.\n" +
+      "  Tip: run `node-rust setup` (or reinstall with `--allow-scripts=@noderust/cli --foreground-scripts`) for the interactive orange setup menu.\n" +
       "  Tip: run `node src-cli` for the interactive terminal SRC panel."
   );
 }

@@ -11,6 +11,7 @@ Setelah smart `node` wrapper terpasang (`npm install -g @noderust/cli --foregrou
 | :--- | :--- |
 | `npm install -g @noderust/cli --foreground-scripts` | Instalasi global via npm, mengunduh binary native sesuai OS dari GitHub Releases, lalu menjalankan wizard konfigurasi (port default `7070`, Enter = default). |
 | `npm install -g @noderust/cli` | Instalasi global silent menggunakan nilai default (`127.0.0.1:7070`). |
+| `pkg install rust clang && cargo install --git https://github.com/Reyofficial77/noderust.git node-rust-cli` | Instalasi CLI-only di **Termux (Android)** (tanpa GUI X11/GTK). |
 | `node-rust setup` | Menjalankan ulang wizard konfigurasi interaktif (`~/.noderust/config.json` & `~/.noderust/servers.json`). |
 | `node-rust install-shell` | Memasang smart `node` wrapper terpadu ke profil shell (`bash`, `zsh`, `fish`, `powershell`, `pwsh`). |
 | `node-rust install-shell --shell <nama>` | Memasang smart wrapper khusus untuk shell tertentu. |

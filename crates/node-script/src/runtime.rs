@@ -1270,7 +1270,7 @@ impl Runtime {
             }
             "rad" => Ok(Value::Float(pos.first().ok_or("rad() arg")?.as_f64("deg")?.to_radians())),
             "deg" => Ok(Value::Float(pos.first().ok_or("deg() arg")?.as_f64("rad")?.to_degrees())),
-            "print" => {
+            "print" | "println" => {
                 let parts: Vec<String> = pos.iter().map(Value::display).collect();
                 self.logs.push(parts.join(" "));
                 Ok(Value::Null)

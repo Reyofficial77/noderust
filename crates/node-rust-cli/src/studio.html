@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8" />
-<meta name="viewport" content="width=device-width,initial-scale=1" />
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
 <link rel="icon" type="image/svg+xml" href="/assets/node-rust.svg" />
 <title>Node Rust 3D Studio</title>
 <style>
@@ -13,27 +13,29 @@
   }
   * { box-sizing: border-box; }
   body {
-    margin: 0; height: 100vh; display: flex; flex-direction: column;
+    margin: 0; height: 100vh; height: 100dvh; display: flex; flex-direction: column;
     font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
     background: var(--bg); color: var(--text); overflow: hidden;
   }
   header {
-    height: 48px; padding: 0 14px; display: flex; align-items: center; gap: 12px;
-    background: var(--panel); border-bottom: 1px solid var(--border);
+    min-height: 48px; padding: 6px 14px; display: flex; align-items: center; gap: 10px 12px;
+    background: var(--panel); border-bottom: 1px solid var(--border); flex-shrink: 0;
   }
-  .brand { font-weight: 700; font-size: 15px; display: flex; align-items: center; gap: 8px; }
+  .brand { font-weight: 700; font-size: 15px; display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
   .badge { font-size: 10px; font-weight: 700; padding: 2px 6px; border-radius: 4px; background: var(--accent); color: #111; }
-  .modes { display: flex; gap: 4px; margin-left: 12px; }
+  .modes { display: flex; gap: 4px; margin-left: 8px; overflow-x: auto; -webkit-overflow-scrolling: touch; }
   .mode-btn, button {
     background: var(--panel-2); color: var(--text); border: 1px solid var(--border);
-    padding: 5px 10px; border-radius: 5px; cursor: pointer; font-size: 12px;
+    padding: 5px 10px; border-radius: 5px; cursor: pointer; font-size: 12px; white-space: nowrap;
   }
   .mode-btn.active { background: var(--accent); color: #111; border-color: var(--accent); font-weight: 600; }
   button.primary { background: var(--accent-2); color: #08121d; border-color: var(--accent-2); font-weight: 600; }
   .spacer { flex: 1; }
+  .hdr-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
   main { flex: 1; display: grid; grid-template-columns: 420px minmax(0, 1fr) 260px; min-height: 0; }
-  .col { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--border); }
+  .col { display: flex; flex-direction: column; min-height: 0; min-width: 0; border-right: 1px solid var(--border); }
   .col:last-child { border-right: none; }
+  .mobile-nav { display: none; }
   .section-hdr {
     padding: 7px 10px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em;
     color: var(--muted); background: var(--panel); border-bottom: 1px solid var(--border);
@@ -59,7 +61,7 @@
   }
   .console .err { color: var(--err); }
   .viewport-wrap { position: relative; flex: 1; background: radial-gradient(circle at 50% 35%, #1d2638, #0c1017); min-height: 0; }
-  canvas { width: 100%; height: 100%; display: block; }
+  canvas { width: 100%; height: 100%; display: block; touch-action: none; }
   .hud {
     position: absolute; top: 10px; left: 10px; font-size: 11px; color: var(--muted);
     background: rgba(12, 16, 23, 0.72); padding: 4px 8px; border-radius: 4px; border: 1px solid var(--border);
@@ -76,6 +78,41 @@
   }
   .card h4 { margin: 0 0 6px; font-size: 11.5px; color: var(--accent-2); }
   .kv { display: flex; justify-content: space-between; color: var(--muted); margin: 2px 0; font-size: 11.5px; }
+
+  @media (max-width: 1100px) {
+    header { flex-wrap: wrap; padding: 8px 10px; padding-top: max(8px, env(safe-area-inset-top)); gap: 6px 8px; }
+    .modes { order: 3; flex: 1 1 100%; margin-left: 0; max-width: 100%; }
+    main { grid-template-columns: minmax(260px, 340px) minmax(0, 1fr); }
+    .col-inspector { grid-column: 1 / -1; max-height: 180px; border-top: 1px solid var(--border); border-right: none; }
+  }
+
+  @media (max-width: 860px) {
+    .badge { display: none; }
+    .spacer { display: none; }
+    .hdr-actions { margin-left: auto; }
+    .mode-btn, button { min-height: 40px; padding: 6px 12px; }
+    .import-bar input, .import-bar select { flex: 1 1 100%; width: 100% !important; min-height: 40px; }
+    .import-bar button { flex: 1 1 100%; }
+    main { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+    .col { display: none; border-right: none; }
+    .col.mobile-active { display: flex; }
+    .col-inspector { max-height: none; border-top: none; }
+    .console { height: 110px; }
+    .hud { font-size: 10px; max-width: calc(100% - 20px); }
+    .timeline { flex-wrap: wrap; padding: 8px 10px; }
+    .mobile-nav {
+      display: grid; grid-template-columns: repeat(3, 1fr); flex-shrink: 0;
+      background: var(--panel); border-top: 1px solid var(--border);
+      padding-bottom: env(safe-area-inset-bottom);
+    }
+    .mobile-nav button {
+      border: none; border-top: 2px solid transparent; border-radius: 0;
+      background: transparent; color: var(--muted); min-height: 48px; font-weight: 600;
+    }
+    .mobile-nav button.active {
+      color: var(--accent-2); border-top-color: var(--accent-2); background: rgba(56, 189, 248, 0.08);
+    }
+  }
 </style>
 </head>
 <body>
@@ -89,11 +126,13 @@
     <button class="mode-btn" data-mode="game">Game</button>
   </div>
   <div class="spacer"></div>
-  <button id="btnSim" style="display:none">Step Physics</button>
-  <button class="primary" id="btnRun">Run Node Script</button>
+  <div class="hdr-actions">
+    <button id="btnSim" style="display:none">Step Physics</button>
+    <button class="primary" id="btnRun">Run</button>
+  </div>
 </header>
 <main>
-  <section class="col">
+  <section class="col col-script">
     <div class="import-bar">
       <input id="impSrc" placeholder="../node-lang/examples/cube.node" style="flex:1;min-width:140px" />
       <select id="impFmt">
@@ -149,7 +188,7 @@ document(hero, skel, wave, intro, w)</textarea>
     <div class="console" id="console">Ready. Click "Run Node Script" to build and preview.</div>
   </section>
 
-  <section class="col">
+  <section class="col col-viewport mobile-active">
     <div class="viewport-wrap">
       <canvas id="glcanvas"></canvas>
       <div class="hud" id="hud">Drag to orbit · Scroll to zoom</div>
@@ -161,13 +200,19 @@ document(hero, skel, wave, intro, w)</textarea>
     </div>
   </section>
 
-  <section class="col">
+  <section class="col col-inspector">
     <div class="section-hdr"><span>Scene Inspector</span><span id="modeBadge">MODEL</span></div>
     <div class="inspector" id="inspector">
       <div class="card"><h4>No scene yet</h4><div class="kv">Run a .ns script or import a .node / .obj asset.</div></div>
     </div>
   </section>
 </main>
+
+<nav class="mobile-nav" id="mobileNav" aria-label="Studio navigation">
+  <button type="button" data-pane="script">Script</button>
+  <button type="button" data-pane="viewport" class="active">3D View</button>
+  <button type="button" data-pane="inspector">Inspector</button>
+</nav>
 
 <script>
 let doc = null;
@@ -423,6 +468,48 @@ window.onmousemove = e => {
 };
 canvas.onwheel = e => { dist = Math.max(2, Math.min(40, dist + e.deltaY * 0.01)); render(); };
 window.onresize = render;
+if (typeof ResizeObserver !== "undefined" && canvas.parentElement) {
+  new ResizeObserver(render).observe(canvas.parentElement);
+}
+
+// Touch controls: 1-finger orbit, 2-finger pinch zoom
+let tState = null;
+const tDist = (a, b) => Math.hypot(b.clientX - a.clientX, b.clientY - a.clientY);
+canvas.addEventListener("touchstart", e => {
+  if (e.touches.length === 1) tState = { mode: "orbit", x: e.touches[0].clientX, y: e.touches[0].clientY };
+  else if (e.touches.length >= 2) tState = { mode: "pinch", d: Math.max(1, tDist(e.touches[0], e.touches[1])) };
+  e.preventDefault();
+}, { passive: false });
+canvas.addEventListener("touchmove", e => {
+  if (!tState) return;
+  e.preventDefault();
+  if (e.touches.length === 1 && tState.mode === "orbit") {
+    rotY -= (e.touches[0].clientX - tState.x) * 0.01;
+    rotX = Math.max(-1.4, Math.min(1.4, rotX + (e.touches[0].clientY - tState.y) * 0.01));
+    tState.x = e.touches[0].clientX; tState.y = e.touches[0].clientY;
+    render();
+  } else if (e.touches.length >= 2) {
+    const d = Math.max(1, tDist(e.touches[0], e.touches[1]));
+    if (tState.mode !== "pinch") { tState = { mode: "pinch", d }; return; }
+    dist = Math.max(2, Math.min(40, dist * (tState.d / d)));
+    tState.d = d;
+    render();
+  }
+}, { passive: false });
+canvas.addEventListener("touchend", () => { tState = null; });
+canvas.addEventListener("touchcancel", () => { tState = null; });
+
+document.querySelectorAll("#mobileNav button").forEach(btn => {
+  btn.onclick = () => {
+    document.querySelectorAll("#mobileNav button").forEach(x => x.classList.remove("active"));
+    btn.classList.add("active");
+    const target = btn.dataset.pane;
+    document.querySelectorAll("main > .col").forEach(c => c.classList.remove("mobile-active"));
+    const elPane = document.querySelector(`.col-${target}`);
+    if (elPane) elPane.classList.add("mobile-active");
+    if (target === "viewport") setTimeout(render, 20);
+  };
+});
 
 setInterval(() => {
   if (!playing || !doc || !(doc.animations||[]).length) return;
