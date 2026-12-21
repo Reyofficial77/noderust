@@ -1,0 +1,41 @@
+// 3D Film storyboard scene with multi-camera shots and smooth keyframe animation
+
+create stage = plane(20, 20, subdivisions: 4):
+    color("#334155")
+    name("stage")
+
+create pillar_a = cylinder(0.5, 4.0, 18):
+    move(-4, 2, -2)
+    color("#CBD5E1")
+    name("pillar_a")
+
+create pillar_b = cylinder(0.5, 4.0, 18):
+    move(4, 2, -2)
+    color("#CBD5E1")
+    name("pillar_b")
+
+create gem = torus(1.2, 0.35, 24, 14):
+    move(0, 2.5, 0)
+    color("#F97316")
+    name("gem")
+
+create scene_mesh = merge(stage, pillar_a, pillar_b, gem)
+
+create intro_clip = clip("gem_spin", fps: 24, duration: 6.0):
+    keyframe("gem", "rotation", 0.0, 0, 0, 0, "linear")
+    keyframe("gem", "rotation", 6.0, 0, 360, 0, "linear")
+
+create intro_film = film("opening_sequence", fps: 24):
+    add_shot("Wide Establishing", "cam_wide", 0.0, 3.0, "cut")
+    add_shot("Hero Close-Up", "cam_close", 3.0, 6.0, "fade")
+
+create w = world("film_stage", gravity: -9.81):
+    add_camera("cam_wide", 9, 5, 11, 0, 2.0, 0, fov: 50)
+    add_camera("cam_close", 2.5, 2.8, 4.0, 0, 2.5, 0, fov: 35)
+    add_light("key_sun", "directional", 8, 12, 6, intensity: 1.5)
+    add_light("rim_light", "point", -5, 6, -5, intensity: 0.9)
+
+document(scene_mesh, intro_clip, intro_film, w):
+    export("out/film_scene.nodest")
+
+print("Film scene exported:", intro_film)

@@ -1,0 +1,12 @@
+// Import a 3D model directly from NodeLang (Python) into Node Rust (.nodest)
+import "../../node-lang/examples/cube.node" from node to "out/kotak.nodest"
+
+create kotak_emas = kotak:
+    move(0, 1.5, 0)
+    rotate(0, 35, 0)
+    color("#F5CD30")
+    name("kotak_emas")
+    export("out/kotak_modified.nodest")
+    export("out/kotak_modified.glb")
+
+print("Imported and modified NodeLang model:", kotak_emas)

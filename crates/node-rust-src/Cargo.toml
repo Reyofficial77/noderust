@@ -1,0 +1,25 @@
+[package]
+name = "node-rust-src"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Node Rust Server Resource Control (SRC) — Classic Control Panel Edition"
+
+[lib]
+name = "node_rust_src"
+path = "src/lib.rs"
+
+[[bin]]
+name = "node-rust-src"
+path = "src/main.rs"
+
+[dependencies]
+eframe = { version = "0.31", default-features = false, features = ["default_fonts", "glow", "x11", "wayland"] }
+image = { version = "0.25", default-features = false, features = ["png", "gif", "jpeg"] }
+serde.workspace = true
+serde_json.workspace = true
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+rfd = "0.15"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"

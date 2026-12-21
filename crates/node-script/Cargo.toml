@@ -1,0 +1,10 @@
+[package]
+name = "node-script"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Node Script (.ns) — backend scripting language for Node Rust 3D modeling, rigging, animation, film, and games"
+
+[dependencies]
+nodest-format.workspace = true
+serde_json.workspace = true

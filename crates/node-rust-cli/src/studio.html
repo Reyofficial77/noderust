@@ -1,0 +1,439 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<link rel="icon" type="image/svg+xml" href="/assets/node-rust.svg" />
+<title>Node Rust 3D Studio</title>
+<style>
+  :root {
+    --bg: #0f131a; --panel: #161b24; --panel-2: #1d2430; --border: #2a3344;
+    --text: #e6edf7; --muted: #8b99b0; --accent: #f97316; --accent-2: #38bdf8;
+    --ok: #22c55e; --err: #ef4444;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; height: 100vh; display: flex; flex-direction: column;
+    font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+    background: var(--bg); color: var(--text); overflow: hidden;
+  }
+  header {
+    height: 48px; padding: 0 14px; display: flex; align-items: center; gap: 12px;
+    background: var(--panel); border-bottom: 1px solid var(--border);
+  }
+  .brand { font-weight: 700; font-size: 15px; display: flex; align-items: center; gap: 8px; }
+  .badge { font-size: 10px; font-weight: 700; padding: 2px 6px; border-radius: 4px; background: var(--accent); color: #111; }
+  .modes { display: flex; gap: 4px; margin-left: 12px; }
+  .mode-btn, button {
+    background: var(--panel-2); color: var(--text); border: 1px solid var(--border);
+    padding: 5px 10px; border-radius: 5px; cursor: pointer; font-size: 12px;
+  }
+  .mode-btn.active { background: var(--accent); color: #111; border-color: var(--accent); font-weight: 600; }
+  button.primary { background: var(--accent-2); color: #08121d; border-color: var(--accent-2); font-weight: 600; }
+  .spacer { flex: 1; }
+  main { flex: 1; display: grid; grid-template-columns: 420px minmax(0, 1fr) 260px; min-height: 0; }
+  .col { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--border); }
+  .col:last-child { border-right: none; }
+  .section-hdr {
+    padding: 7px 10px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em;
+    color: var(--muted); background: var(--panel); border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  textarea {
+    flex: 1; width: 100%; border: none; outline: none; resize: none;
+    background: #0b0e14; color: #dbe7f8; padding: 12px;
+    font-family: "Cascadia Code", Consolas, monospace; font-size: 12.5px; line-height: 1.5;
+  }
+  .import-bar {
+    display: flex; gap: 6px; padding: 8px; background: var(--panel); border-bottom: 1px solid var(--border);
+    flex-wrap: wrap;
+  }
+  .import-bar input, .import-bar select {
+    background: #0b0e14; color: var(--text); border: 1px solid var(--border);
+    padding: 4px 7px; border-radius: 4px; font-size: 11.5px;
+  }
+  .console {
+    height: 120px; overflow: auto; padding: 8px 10px; font-family: Consolas, monospace;
+    font-size: 11.5px; background: #0a0d12; border-top: 1px solid var(--border); color: #9fc5f8;
+    white-space: pre-wrap;
+  }
+  .console .err { color: var(--err); }
+  .viewport-wrap { position: relative; flex: 1; background: radial-gradient(circle at 50% 35%, #1d2638, #0c1017); min-height: 0; }
+  canvas { width: 100%; height: 100%; display: block; }
+  .hud {
+    position: absolute; top: 10px; left: 10px; font-size: 11px; color: var(--muted);
+    background: rgba(12, 16, 23, 0.72); padding: 4px 8px; border-radius: 4px; border: 1px solid var(--border);
+  }
+  .timeline {
+    padding: 8px 12px; background: var(--panel); border-top: 1px solid var(--border);
+    display: flex; align-items: center; gap: 10px; font-size: 12px;
+  }
+  .timeline input[type=range] { flex: 1; }
+  .inspector { flex: 1; overflow: auto; padding: 10px; font-size: 12px; background: var(--panel); }
+  .card {
+    background: var(--panel-2); border: 1px solid var(--border); border-radius: 6px;
+    padding: 8px; margin-bottom: 8px;
+  }
+  .card h4 { margin: 0 0 6px; font-size: 11.5px; color: var(--accent-2); }
+  .kv { display: flex; justify-content: space-between; color: var(--muted); margin: 2px 0; font-size: 11.5px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand"><img src="/assets/node-rust.svg" width="22" height="22" alt="Node Rust" /> Node Rust <span class="badge">STUDIO</span></div>
+  <div class="modes">
+    <button class="mode-btn active" data-mode="model">Model</button>
+    <button class="mode-btn" data-mode="rig">Rigging</button>
+    <button class="mode-btn" data-mode="anim">Animation</button>
+    <button class="mode-btn" data-mode="film">Film</button>
+    <button class="mode-btn" data-mode="game">Game</button>
+  </div>
+  <div class="spacer"></div>
+  <button id="btnSim" style="display:none">Step Physics</button>
+  <button class="primary" id="btnRun">Run Node Script</button>
+</header>
+<main>
+  <section class="col">
+    <div class="import-bar">
+      <input id="impSrc" placeholder="../node-lang/examples/cube.node" style="flex:1;min-width:140px" />
+      <select id="impFmt">
+        <option value="node">node</option>
+        <option value="obj">obj</option>
+        <option value="glb">glb</option>
+        <option value="stl">stl</option>
+        <option value="ply">ply</option>
+        <option value="off">off</option>
+      </select>
+      <input id="impDst" value="out/kotak.nodest" style="width:120px" />
+      <button id="btnImport">Import → .nodest</button>
+    </div>
+    <div class="section-hdr">
+      <span>Node Script (.ns)</span>
+      <button id="btnSaveRun">Run &amp; Save</button>
+    </div>
+    <textarea id="editor" spellcheck="false">create body = cube(1.2, 2.0, 0.8):
+    move(0, 1.0, 0)
+    color("#0D69AC")
+    name("torso")
+
+create head = sphere(0.55, 16, 12):
+    move(0, 2.6, 0)
+    color("#F5CD30")
+    name("head")
+
+create hero_mesh = merge(body, head)
+
+create skel = rig("hero_rig"):
+    add_bone("hips", null, 0, 0, 0, 1.0)
+    add_bone("spine", "hips", 0, 1.0, 0, 1.0)
+    add_bone("head_bone", "spine", 0, 1.0, 0, 0.8)
+
+create hero = bind_rig(hero_mesh, skel)
+
+create wave = clip("wave", fps: 30, duration: 2.0):
+    keyframe("spine", "rotation", 0.0, 0, 0, -18, "smooth")
+    keyframe("spine", "rotation", 1.0, 0, 0, 18, "smooth")
+    keyframe("spine", "rotation", 2.0, 0, 0, -18, "smooth")
+
+create intro = film("intro", fps: 24):
+    add_shot("Establishing", "cam_wide", 0.0, 3.0)
+    add_shot("Close-Up", "cam_close", 3.0, 6.0, "fade")
+
+create w = world("arena", gravity: -9.81):
+    spawn("floor", plane(10, 10), 0, 0, 0, "static")
+    spawn("crate", cube(1), 2.5, 3.5, 0, "dynamic")
+    add_camera("cam_wide", 6, 4, 7, 0, 1.4, 0)
+    add_camera("cam_close", 2, 2.5, 3, 0, 2.2, 0)
+
+document(hero, skel, wave, intro, w)</textarea>
+    <div class="console" id="console">Ready. Click "Run Node Script" to build and preview.</div>
+  </section>
+
+  <section class="col">
+    <div class="viewport-wrap">
+      <canvas id="glcanvas"></canvas>
+      <div class="hud" id="hud">Drag to orbit · Scroll to zoom</div>
+    </div>
+    <div class="timeline">
+      <button id="btnPlay">Play</button>
+      <input type="range" id="timeSlider" min="0" max="2" step="0.02" value="0" />
+      <span id="timeLabel">0.00s</span>
+    </div>
+  </section>
+
+  <section class="col">
+    <div class="section-hdr"><span>Scene Inspector</span><span id="modeBadge">MODEL</span></div>
+    <div class="inspector" id="inspector">
+      <div class="card"><h4>No scene yet</h4><div class="kv">Run a .ns script or import a .node / .obj asset.</div></div>
+    </div>
+  </section>
+</main>
+
+<script>
+let doc = null;
+let displayMeshes = [];
+let mode = "model";
+let playing = false;
+let animTime = 0;
+let rotX = 0.35, rotY = 0.65, dist = 8.5, dragging = false, lx = 0, ly = 0;
+
+const canvas = document.getElementById("glcanvas");
+const gl = canvas.getContext("webgl", { antialias: true });
+const consoleEl = document.getElementById("console");
+const inspectorEl = document.getElementById("inspector");
+
+function log(msg, isErr) {
+  const line = document.createElement("div");
+  if (isErr) line.className = "err";
+  line.textContent = msg;
+  consoleEl.appendChild(line);
+  consoleEl.scrollTop = consoleEl.scrollHeight;
+}
+
+const vsSrc = `
+attribute vec3 aPos; attribute vec3 aNrm;
+uniform mat4 uMvp; uniform mat4 uModel;
+varying vec3 vNrm;
+void main() {
+  vNrm = normalize(mat3(uModel) * aNrm);
+  gl_Position = uMvp * vec4(aPos, 1.0);
+}`;
+const fsSrc = `
+precision mediump float;
+varying vec3 vNrm;
+uniform vec3 uColor;
+void main() {
+  vec3 l = normalize(vec3(0.55, 0.85, 0.6));
+  float d = max(dot(normalize(vNrm), l), 0.0);
+  vec3 col = uColor * (0.35 + 0.65 * d);
+  gl_FragColor = vec4(col, 1.0);
+}`;
+
+function mkShader(type, src) {
+  const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); return s;
+}
+const prog = gl.createProgram();
+gl.attachShader(prog, mkShader(gl.VERTEX_SHADER, vsSrc));
+gl.attachShader(prog, mkShader(gl.FRAGMENT_SHADER, fsSrc));
+gl.linkProgram(prog);
+gl.useProgram(prog);
+const aPos = gl.getAttribLocation(prog, "aPos");
+const aNrm = gl.getAttribLocation(prog, "aNrm");
+const uMvp = gl.getUniformLocation(prog, "uMvp");
+const uModel = gl.getUniformLocation(prog, "uModel");
+const uColor = gl.getUniformLocation(prog, "uColor");
+
+function mat4Persp(fov, aspect, near, far) {
+  const f = 1 / Math.tan(fov / 2), nf = 1 / (near - far);
+  return new Float32Array([f/aspect,0,0,0, 0,f,0,0, 0,0,(far+near)*nf,-1, 0,0,(2*far*near)*nf,0]);
+}
+function mat4Mul(a, b) {
+  const o = new Float32Array(16);
+  for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) {
+    o[c*4+r] = a[r]*b[c*4]+a[4+r]*b[c*4+1]+a[8+r]*b[c*4+2]+a[12+r]*b[c*4+3];
+  }
+  return o;
+}
+function mat4View(rx, ry, d) {
+  const cx = Math.cos(rx), sx = Math.sin(rx), cy = Math.cos(ry), sy = Math.sin(ry);
+  const ex = d*cx*sy, ey = d*sx + 1.2, ez = d*cx*cy;
+  const tx = 0, ty = 1.2, tz = 0;
+  let fx = ex-tx, fy = ey-ty, fz = ez-tz;
+  const fl = Math.hypot(fx,fy,fz)||1; fx/=fl; fy/=fl; fz/=fl;
+  let rxv = fz, ryv = 0, rzv = -fx;
+  const rl = Math.hypot(rxv,ryv,rzv)||1; rxv/=rl; ryv/=rl; rzv/=rl;
+  const ux = fy*rzv - fz*ryv, uy = fz*rxv - fx*rzv, uz = fx*ryv - fy*rxv;
+  return new Float32Array([
+    rxv,ux,fx,0, ryv,uy,fy,0, rzv,uz,fz,0,
+    -(rxv*ex+ryv*ey+rzv*ez), -(ux*ex+uy*ey+uz*ez), -(fx*ex+fy*ey+fz*ez), 1
+  ]);
+}
+const ident = new Float32Array([1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1]);
+
+const vbo = gl.createBuffer();
+const nbo = gl.createBuffer();
+
+function render() {
+  const dpr = window.devicePixelRatio || 1;
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  if (canvas.width !== w * dpr || canvas.height !== h * dpr) {
+    canvas.width = w * dpr; canvas.height = h * dpr;
+  }
+  gl.viewport(0, 0, canvas.width, canvas.height);
+  gl.clearColor(0.06, 0.08, 0.12, 1);
+  gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  gl.enable(gl.DEPTH_TEST);
+
+  const proj = mat4Persp(Math.PI / 4, (w / Math.max(h,1)), 0.1, 200);
+  const view = mat4View(rotX, rotY, dist);
+  const mvp = mat4Mul(proj, view);
+  gl.uniformMatrix4fv(uMvp, false, mvp);
+  gl.uniformMatrix4fv(uModel, false, ident);
+
+  for (const part of displayMeshes) {
+    const pos = [], nrm = [];
+    const vs = part.vertices, ns = part.normals || [];
+    for (const f of part.faces) {
+      for (let i = 1; i + 1 < f.length; i++) {
+        for (const idx of [f[0], f[i], f[i+1]]) {
+          const v = vs[idx] || [0,0,0];
+          const n = ns[idx] || [0,1,0];
+          pos.push(v[0], v[1], v[2]);
+          nrm.push(n[0], n[1], n[2]);
+        }
+      }
+    }
+    if (!pos.length) continue;
+    gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(pos), gl.DYNAMIC_DRAW);
+    gl.enableVertexAttribArray(aPos);
+    gl.vertexAttribPointer(aPos, 3, gl.FLOAT, false, 0, 0);
+
+    gl.bindBuffer(gl.ARRAY_BUFFER, nbo);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(nrm), gl.DYNAMIC_DRAW);
+    gl.enableVertexAttribArray(aNrm);
+    gl.vertexAttribPointer(aNrm, 3, gl.FLOAT, false, 0, 0);
+
+    const c = part.color || [0.76, 0.80, 0.86];
+    gl.uniform3f(uColor, c[0], c[1], c[2]);
+    gl.drawArrays(gl.TRIANGLES, 0, pos.length / 3);
+  }
+}
+
+function updateInspector() {
+  if (!doc) return;
+  let html = "";
+  html += `<div class="card"><h4>Meshes (${(doc.meshes||[]).length})</h4>`;
+  for (const m of doc.meshes || []) {
+    html += `<div class="kv"><span>${m.name}</span><span>${m.vertices.length}v / ${m.faces.length}f</span></div>`;
+  }
+  html += `</div>`;
+  if ((doc.rigs || []).length) {
+    html += `<div class="card"><h4>Rigs (${doc.rigs.length})</h4>`;
+    for (const r of doc.rigs) {
+      html += `<div class="kv"><span>${r.name}</span><span>${r.bones.length} bones</span></div>`;
+      for (const b of r.bones) html += `<div class="kv" style="padding-left:8px"><span>• ${b.name}</span><span>y=${b.rest_position[1].toFixed(1)}</span></div>`;
+    }
+    html += `</div>`;
+  }
+  if ((doc.animations || []).length) {
+    const c = doc.animations[0];
+    document.getElementById("timeSlider").max = c.duration || 2;
+    html += `<div class="card"><h4>Animations (${doc.animations.length})</h4>`;
+    for (const a of doc.animations) html += `<div class="kv"><span>${a.name}</span><span>${a.duration.toFixed(1)}s @ ${a.fps}fps</span></div>`;
+    html += `</div>`;
+  }
+  if ((doc.films || []).length) {
+    html += `<div class="card"><h4>Film Shots</h4>`;
+    for (const f of doc.films) for (const s of f.shots) html += `<div class="kv"><span>${s.name}</span><span>${s.camera} (${s.start_time}-${s.end_time}s)</span></div>`;
+    html += `</div>`;
+  }
+  if (doc.world) {
+    html += `<div class="card"><h4>Game World: ${doc.world.name}</h4>`;
+    html += `<div class="kv"><span>Time</span><span>${doc.world.time.toFixed(2)}s</span></div>`;
+    for (const e of doc.world.entities) html += `<div class="kv"><span>${e.name}</span><span>y=${e.position[1].toFixed(2)}</span></div>`;
+    html += `</div>`;
+  }
+  inspectorEl.innerHTML = html;
+}
+
+async function runCode(save) {
+  consoleEl.innerHTML = "";
+  const resp = await fetch("/api/run", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ code: document.getElementById("editor").value, save })
+  });
+  const data = await resp.json();
+  if (!data.ok) { log(data.error, true); return; }
+  doc = data.document;
+  displayMeshes = doc.meshes || [];
+  (data.logs || []).forEach(l => log(l, false));
+  updateInspector();
+  render();
+}
+
+async function samplePose(t) {
+  if (!doc || !(doc.animations||[]).length) return;
+  const resp = await fetch("/api/pose", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ document: doc, clip: doc.animations[0].name, time: t })
+  });
+  const data = await resp.json();
+  if (data.ok) { displayMeshes = data.meshes; render(); }
+}
+
+document.getElementById("btnRun").onclick = () => runCode(false);
+document.getElementById("btnSaveRun").onclick = () => runCode(true);
+document.getElementById("btnImport").onclick = async () => {
+  const source = document.getElementById("impSrc").value.trim();
+  const from = document.getElementById("impFmt").value;
+  const target = document.getElementById("impDst").value.trim();
+  if (!source) { log("Enter a source file path first.", true); return; }
+  const resp = await fetch("/api/import", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ source, from, target })
+  });
+  const data = await resp.json();
+  if (!data.ok) { log(data.error, true); return; }
+  doc = data.document;
+  displayMeshes = doc.meshes || [];
+  log(`Imported ${source} (${from}) -> ${data.target}`, false);
+  updateInspector(); render();
+};
+
+document.getElementById("btnSim").onclick = async () => {
+  if (!doc || !doc.world) return;
+  const resp = await fetch("/api/simulate", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ document: doc, dt: 1/60, steps: 15 })
+  });
+  const data = await resp.json();
+  if (data.ok) { doc = data.document; updateInspector(); log("Stepped physics +0.25s"); }
+};
+
+document.querySelectorAll(".mode-btn").forEach(b => b.onclick = () => {
+  document.querySelectorAll(".mode-btn").forEach(x => x.classList.remove("active"));
+  b.classList.add("active");
+  mode = b.dataset.mode;
+  document.getElementById("modeBadge").textContent = mode.toUpperCase();
+  document.getElementById("btnSim").style.display = mode === "game" ? "inline-block" : "none";
+});
+
+const slider = document.getElementById("timeSlider");
+slider.oninput = () => {
+  animTime = parseFloat(slider.value);
+  document.getElementById("timeLabel").textContent = animTime.toFixed(2) + "s";
+  samplePose(animTime);
+};
+document.getElementById("btnPlay").onclick = () => {
+  playing = !playing;
+  document.getElementById("btnPlay").textContent = playing ? "Pause" : "Play";
+};
+
+canvas.onmousedown = e => { dragging = true; lx = e.clientX; ly = e.clientY; };
+window.onmouseup = () => dragging = false;
+window.onmousemove = e => {
+  if (!dragging) return;
+  rotY -= (e.clientX - lx) * 0.008;
+  rotX = Math.max(-1.4, Math.min(1.4, rotX + (e.clientY - ly) * 0.008));
+  lx = e.clientX; ly = e.clientY;
+  render();
+};
+canvas.onwheel = e => { dist = Math.max(2, Math.min(40, dist + e.deltaY * 0.01)); render(); };
+window.onresize = render;
+
+setInterval(() => {
+  if (!playing || !doc || !(doc.animations||[]).length) return;
+  const max = doc.animations[0].duration || 2;
+  animTime = (animTime + 0.05) % max;
+  slider.value = animTime;
+  document.getElementById("timeLabel").textContent = animTime.toFixed(2) + "s";
+  samplePose(animTime);
+}, 50);
+
+render();
+</script>
+</body>
+</html>

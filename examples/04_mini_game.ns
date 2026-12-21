@@ -1,0 +1,39 @@
+// 3D Game world with physics, falling crates, and on_start / on_update lifecycle hooks
+
+create floor_mesh = plane(16, 16, subdivisions: 2):
+    color("#475569")
+    name("floor")
+
+create player_mesh = capsule(0.45, 1.1, 14, 4):
+    color("#38BDF8")
+    name("player")
+
+create crate_mesh = cube(1.0, 1.0, 1.0):
+    color("#D97706")
+    name("crate")
+
+create w = world("arena", gravity: -9.81):
+    spawn("floor", floor_mesh, 0, 0, 0, "static")
+    spawn("player", player_mesh, -2, 1.0, 0, "kinematic")
+    spawn("crate_1", crate_mesh, 0, 4.0, 0, "dynamic", mass: 2.0)
+    spawn("crate_2", crate_mesh, 1.8, 6.0, 0.5, "dynamic", mass: 1.5)
+    add_camera("main_cam", 6, 4.5, 8, 0, 1.2, 0, fov: 60)
+    add_light("sun", "directional", 6, 10, 6, intensity: 1.4)
+
+on_start {
+    print("Arena initialized!")
+}
+
+on_update(dt) {
+    // Runs every simulation step (dt = 1/60s)
+}
+
+w = simulate(w, 2.0, fps: 60)
+
+create p1 = get_pos(w, "crate_1")
+create p2 = get_pos(w, "crate_2")
+print("crate_1 final pos:", p1)
+print("crate_2 final pos:", p2)
+
+document(merge(floor_mesh, player_mesh, crate_mesh), w):
+    export("out/mini_game.nodest")

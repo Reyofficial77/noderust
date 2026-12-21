@@ -1,0 +1,65 @@
+// Rigged & animated 3D humanoid exported as .nodest and rigged/animated .glb
+
+create hips_mesh = cube(1.2, 0.5, 0.7):
+    move(0, 1.6, 0)
+    color("#334155")
+    name("hips_mesh")
+
+create torso = cube(1.4, 1.5, 0.8):
+    move(0, 2.6, 0)
+    color("#0D69AC")
+    name("torso")
+
+create head = sphere(0.55, 16, 12):
+    move(0, 3.9, 0)
+    color("#F5CD30")
+    name("head")
+
+create arm_l = capsule(0.22, 1.1, 12, 4):
+    move(-0.98, 2.6, 0)
+    color("#F5CD30")
+    name("arm_l")
+
+create arm_r = capsule(0.22, 1.1, 12, 4):
+    move(0.98, 2.6, 0)
+    color("#F5CD30")
+    name("arm_r")
+
+create leg_l = capsule(0.26, 1.1, 12, 4):
+    move(-0.36, 0.85, 0)
+    color("#4B8B3B")
+    name("leg_l")
+
+create leg_r = capsule(0.26, 1.1, 12, 4):
+    move(0.36, 0.85, 0)
+    color("#4B8B3B")
+    name("leg_r")
+
+create body = merge(hips_mesh, torso, head, arm_l, arm_r, leg_l, leg_r)
+
+create skel = rig("hero_rig"):
+    add_bone("hips", null, 0, 1.6, 0, 0.6)
+    add_bone("spine", "hips", 0, 0.8, 0, 1.0)
+    add_bone("head_bone", "spine", 0, 1.1, 0, 0.7)
+    add_bone("arm_l", "spine", -0.98, 0.6, 0, 1.1)
+    add_bone("arm_r", "spine", 0.98, 0.6, 0, 1.1)
+    add_bone("leg_l", "hips", -0.36, -0.1, 0, 1.2)
+    add_bone("leg_r", "hips", 0.36, -0.1, 0, 1.2)
+
+create hero = bind_rig(body, skel)
+
+create wave = clip("wave", fps: 30, duration: 2.0, looping: true):
+    keyframe("arm_r", "rotation", 0.0, 0, 0, 0, "smooth")
+    keyframe("arm_r", "rotation", 0.5, 0, 0, 65, "smooth")
+    keyframe("arm_r", "rotation", 1.0, 0, 0, 20, "smooth")
+    keyframe("arm_r", "rotation", 1.5, 0, 0, 65, "smooth")
+    keyframe("arm_r", "rotation", 2.0, 0, 0, 0, "smooth")
+    keyframe("spine", "rotation", 0.0, 0, -5, 0, "smooth")
+    keyframe("spine", "rotation", 1.0, 0, 5, 0, "smooth")
+    keyframe("spine", "rotation", 2.0, 0, -5, 0, "smooth")
+
+document(hero, skel, wave):
+    export("out/character.nodest")
+    export("out/character.glb")
+
+print("Rigged character ready:", skel)

@@ -1,0 +1,10 @@
+[package]
+name = "nodest-format"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Node Rust core 3D geometry, rigging, animation/film, game world, and .nodest asset format"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true

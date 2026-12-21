@@ -1,0 +1,8 @@
+# Node Rust Cargo configuration
+# Note: Do NOT hardcode [build] target globally so Linux/macOS CI builds natively.
+# On Windows without Visual Studio, use:
+#   rustup default stable-x86_64-pc-windows-gnu
+# with Scoop MinGW-w64 (auto-wired by scripts/noderust.ps1).
+
+[target.x86_64-pc-windows-gnu]
+rustflags = []

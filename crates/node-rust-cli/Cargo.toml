@@ -1,0 +1,15 @@
+[package]
+name = "node-rust-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Node Rust CLI and built-in zero-dependency WebGL 3D Studio"
+
+[[bin]]
+name = "node-rust"
+path = "src/main.rs"
+
+[dependencies]
+nodest-format.workspace = true
+node-script.workspace = true
+serde_json.workspace = true
