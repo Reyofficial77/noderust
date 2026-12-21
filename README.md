@@ -4,6 +4,8 @@
 
 # Node Rust
 
+📚 **Documentation:** **[CODE.md](CODE.md)** (Referensi Sintaks & Fungsi Node Script `.ns`) · **[COMMAND.md](COMMAND.md)** (Referensi Command CLI)
+
 **Node Rust** is a standalone Rust workspace for **3D Modeling, 3D Rigging, 3D Animation/Film, and 3D Games**, powered by **Node Script (`.ns`)** as its backend language and the native **`.nodest`** asset/scene format.
 
 It lives in a separate directory from **NodeLang (Python)** (`../node-lang`), which stays focused on lightweight procedural 3D modeling with code (`.node`). Models from NodeLang can be imported directly into Node Rust:
@@ -16,14 +18,27 @@ import "../node-lang/examples/cube.node" from node to "out/kotak.nodest"
 
 ## Installation (via npm)
 
+### Interactive Install (Recommended, all OSes)
 ```sh
-npm install -g @noderust/cli --foreground-scripts   # interactive port (default 7070) & setup
-# or reconfigure anytime later:
-node-rust setup
-node src-cli                                         # interactive terminal SRC (arrow keys + Enter)
+npm install -g @noderust/cli --foreground-scripts
+```
+During installation, the prebuilt binary for your OS (Windows / Linux / macOS) is downloaded from GitHub Releases and you can configure defaults (**press Enter to keep defaults**):
+- **Studio Port** (default: `7070`)
+- **Bind Host** (default: `127.0.0.1`)
+- **Default export format** (default: `nodest`)
+- **Default workspace directory** (default: active folder)
+- **Install smart `node` shell wrapper** (default: `Y`)
+
+Configuration is saved to `~/.noderust/config.json` and synced to `~/.noderust/servers.json`.
+
+### Silent Install & Reconfigure
+```sh
+npm install -g @noderust/cli   # silent install using defaults (port 7070)
+node-rust setup                # reconfigure interactively anytime
+node src-cli                   # interactive terminal SRC (arrow keys + Enter)
 ```
 
-You can also migrate an entire NodeLang project at once with `node migrate rust`.
+> **Tip (with NodeLang):** Install `npm install -g @nodelang/cli` alongside `@noderust/cli` to migrate entire `.node` projects with `node migrate rust` and use the full arrow-key `node src-cli` TUI.
 
 ## Workspace Structure
 
